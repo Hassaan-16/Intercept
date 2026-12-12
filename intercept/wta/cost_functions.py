@@ -47,3 +47,19 @@ def composite_reward(scoreboard: Scoreboard, weights: ObjectiveWeights) -> float
 def composite_loss(scoreboard: Scoreboard, weights: ObjectiveWeights) -> float:
     """Compute the episode-level composite loss (lower is better)."""
     return -composite_reward(scoreboard, weights)
+
+
+def step_reward(
+    delta_damage: float,
+    delta_cost: float,
+    delta_value_destroyed: float,
+    weights: ObjectiveWeights,
+    scale: float = 0.01,
+) -> float:
+    """Compute dense per-step shaped reward from scoreboard deltas."""
+    raw = (
+        -weights.alpha * delta_damage
+        - weights.beta * delta_cost
+        + weights.gamma * delta_value_destroyed
+    )
+    return float(raw * scale)
