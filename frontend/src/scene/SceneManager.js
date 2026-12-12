@@ -20,24 +20,31 @@ const SCENE_THEMES = {
     radar: 0x60a5fa,
     interceptor: 0x38bdf8,
     seeker: 0xe0f2fe,
-    spriteBg: "rgba(11, 14, 19, 0.90)",
+    pickColor: 0x38bdf8,
+    spriteBg: "rgba(11, 14, 19, 0.92)",
     spriteText: "#edf2f7",
-    spriteAccent: "#facc15",
+    spriteSite: "#facc15",
+    spriteLauncher: "#34d399",
+    spriteRadar: "#60a5fa",
   },
   dark: {
-    bg: 0x121213,
-    plane: 0x161618,
-    gridCenter: 0x323236,
-    gridLine: 0x202024,
-    siteIntact: 0xeab308,
-    siteHit: 0xe5484d,
-    launcher: 0x4cc38a,
-    radar: 0x7cb8ff,
-    interceptor: 0x52a8ff,
-    seeker: 0xffffff,
-    spriteBg: "rgba(20, 20, 22, 0.92)",
-    spriteText: "#f2f2f3",
-    spriteAccent: "#facc15",
+    // True black + military green + olive green + radar phosphor green
+    bg: 0x040704,
+    plane: 0x070d07,
+    gridCenter: 0x39d353,
+    gridLine: 0x182b17,
+    siteIntact: 0xb5c952,
+    siteHit: 0xfb7185,
+    launcher: 0x76a832,
+    radar: 0x39d353,
+    interceptor: 0x4ade80,
+    seeker: 0xd9f99d,
+    pickColor: 0x39d353,
+    spriteBg: "rgba(6, 12, 6, 0.94)",
+    spriteText: "#ebf7e8",
+    spriteSite: "#c7db63",
+    spriteLauncher: "#94c947",
+    spriteRadar: "#39d353",
   },
   light: {
     bg: 0xeef2f6,
@@ -46,49 +53,71 @@ const SCENE_THEMES = {
     gridLine: 0xcbd5e1,
     siteIntact: 0xb45309,
     siteHit: 0xbe123c,
-    launcher: 0x15803d,
+    launcher: 0x166534,
     radar: 0x0369a1,
     interceptor: 0x0284c7,
     seeker: 0x0f172a,
+    pickColor: 0x0369a1,
     spriteBg: "rgba(255, 255, 255, 0.95)",
     spriteText: "#0f172a",
-    spriteAccent: "#a16207",
+    spriteSite: "#854d0e",
+    spriteLauncher: "#166534",
+    spriteRadar: "#0369a1",
   },
 };
 
 function toThree(pos) {
-  return new THREE.Vector3(pos[0], pos[2] || 0, -pos[1]);
+  return new THREE.Vector3(
+    Number(pos?.[0]) || 0,
+    Number(pos?.[2]) || 0,
+    -(Number(pos?.[1]) || 0)
+  );
 }
 
-function makeTextSprite(label, sublabel = "", themePal = SCENE_THEMES.default) {
+function makeTextSprite(
+  label,
+  sublabel = "",
+  themePal = SCENE_THEMES.default,
+  borderColor = null,
+  compact = false
+) {
   const canvas = document.createElement("canvas");
-  canvas.width = 360;
-  canvas.height = 88;
+  canvas.width = compact ? 280 : 360;
+  canvas.height = compact ? 74 : 88;
   const ctx = canvas.getContext("2d");
+  const stroke = borderColor || themePal.spriteSite;
 
   ctx.fillStyle = themePal.spriteBg;
-  ctx.strokeStyle = themePal.spriteAccent;
+  ctx.strokeStyle = stroke;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(6, 6, 348, 76, 8);
+  ctx.roundRect(4, 4, canvas.width - 8, canvas.height - 8, 8);
   ctx.fill();
   ctx.stroke();
 
-  ctx.font = "500 23px 'IBM Plex Sans', Inter, Segoe UI, sans-serif";
+  ctx.font = compact
+    ? "500 20px 'IBM Plex Sans', Inter, Segoe UI, sans-serif"
+    : "500 23px 'IBM Plex Sans', Inter, Segoe UI, sans-serif";
   ctx.fillStyle = themePal.spriteText;
-  ctx.fillText(label.slice(0, 24), 18, 38);
+  ctx.fillText(label.slice(0, 24), 14, compact ? 31 : 38);
 
   if (sublabel) {
-    ctx.font = "500 18px 'IBM Plex Mono', Consolas, monospace";
-    ctx.fillStyle = themePal.spriteAccent;
-    ctx.fillText(sublabel.slice(0, 28), 18, 66);
+    ctx.font = compact
+      ? "500 16px 'IBM Plex Mono', Consolas, monospace"
+      : "500 18px 'IBM Plex Mono', Consolas, monospace";
+    ctx.fillStyle = stroke;
+    ctx.fillText(sublabel.slice(0, 28), 14, compact ? 55 : 66);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false,
+  });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(30, 7.5, 1);
+  sprite.scale.set(compact ? 23 : 30, compact ? 6.1 : 7.5, 1);
   return sprite;
 }
 
@@ -102,7 +131,7 @@ export class SceneManager {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(this.theme.bg);
-    this.scene.fog = new THREE.FogExp2(this.theme.bg, 0.0009);
+    this.scene.fog = new THREE.FogExp2(this.theme.bg, 0.00085);
 
     const w = Math.max(container.clientWidth, 1);
     const h = Math.max(container.clientHeight, 1);
@@ -117,7 +146,7 @@ export class SceneManager {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.06;
-    this.controls.maxDistance = 1400;
+    this.controls.maxDistance = 1500;
 
     this.groundGroup = new THREE.Group();
     this.staticGroup = new THREE.Group();
@@ -155,7 +184,7 @@ export class SceneManager {
   }
 
   _setupLights() {
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.75));
     const dir = new THREE.DirectionalLight(0xffffff, 0.88);
     dir.position.set(200, 320, 160);
     this.scene.add(dir);
@@ -182,13 +211,18 @@ export class SceneManager {
 
   setTheme(themeName) {
     const next = SCENE_THEMES[themeName] ? themeName : "default";
-    if (this.themeName === next) return;
     this.themeName = next;
     this.theme = SCENE_THEMES[next];
 
     this.scene.background = new THREE.Color(this.theme.bg);
-    this.scene.fog = new THREE.FogExp2(this.theme.bg, 0.0009);
+    this.scene.fog = new THREE.FogExp2(this.theme.bg, 0.00085);
     this._setupGround();
+
+    if (this._pickCursorMesh) {
+      this._pickCursorMesh.children.forEach((c) => {
+        if (c.material) c.material.color.setHex(this.theme.pickColor);
+      });
+    }
 
     if (this._lastScenario) {
       this.loadScenarioAssets(this._lastScenario, {
@@ -202,7 +236,7 @@ export class SceneManager {
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(4.5, 6.2, 32),
       new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
+        color: this.theme.pickColor,
         side: THREE.DoubleSide,
         transparent: true,
         opacity: 0.85,
@@ -214,7 +248,7 @@ export class SceneManager {
 
     const pin = new THREE.Mesh(
       new THREE.ConeGeometry(2.2, 7, 12),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true })
+      new THREE.MeshBasicMaterial({ color: this.theme.pickColor, wireframe: true })
     );
     pin.rotation.x = Math.PI;
     pin.position.y = 4.2;
@@ -290,14 +324,19 @@ export class SceneManager {
       roughness: 0.38,
       metalness: 0.3,
     });
-    const matDark = new THREE.MeshStandardMaterial({
-      color: this.themeName === "light" ? 0x64748b : 0x334155,
+    const matSecondary = new THREE.MeshStandardMaterial({
+      color:
+        this.themeName === "dark"
+          ? 0x243b21
+          : this.themeName === "light"
+          ? 0x64748b
+          : 0x334155,
       roughness: 0.6,
       metalness: 0.2,
     });
 
     if (stype === "AIRSTRIP") {
-      const runway = new THREE.Mesh(new THREE.BoxGeometry(18, 0.6, 5), matDark);
+      const runway = new THREE.Mesh(new THREE.BoxGeometry(18, 0.6, 5), matSecondary);
       runway.position.y = 0.3;
       group.add(runway);
 
@@ -324,7 +363,7 @@ export class SceneManager {
       spire.position.y = 8.5;
       group.add(spire);
     } else if (stype === "POWER_PLANT") {
-      const hall = new THREE.Mesh(new THREE.BoxGeometry(7, 4, 5), matDark);
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(7, 4, 5), matSecondary);
       hall.position.set(-2, 2, 0);
       group.add(hall);
 
@@ -358,7 +397,7 @@ export class SceneManager {
 
       const dome = new THREE.Mesh(
         new THREE.SphereGeometry(2.6, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-        matDark
+        matSecondary
       );
       dome.position.y = 3.6;
       group.add(dome);
@@ -368,7 +407,7 @@ export class SceneManager {
       color: this.theme.siteIntact,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.6,
+      opacity: 0.65,
     });
     const ring = new THREE.Mesh(new THREE.RingGeometry(10.5, 11.8, 36), ringMat);
     ring.rotation.x = -Math.PI / 2;
@@ -379,10 +418,12 @@ export class SceneManager {
     const niceType = stype.charAt(0) + stype.slice(1).toLowerCase().replace(/_/g, " ");
     const label = makeTextSprite(
       `${site.name || site.id}`,
-      `${niceType} · Value ${Math.round(site.value ?? 500)}`,
-      this.theme
+      `${niceType} · Val ${Math.round(site.value ?? 500)}`,
+      this.theme,
+      this.theme.spriteSite,
+      false
     );
-    label.position.set(0, 15, 0);
+    label.position.set(0, 15.5, 0);
     group.add(label);
 
     return group;
@@ -401,6 +442,7 @@ export class SceneManager {
     this._siteRings.clear();
     this._activeFx = [];
 
+    // 1. Defended Sites
     for (const s of scenario.sites || []) {
       const p = toThree(s.position);
       const siteGroup = this._buildSiteMesh(s);
@@ -408,74 +450,140 @@ export class SceneManager {
       this.staticGroup.add(siteGroup);
     }
 
+    // 2. Radars + range domes + floating 3D radar label
     for (const r of scenario.radars || []) {
       const p = toThree(r.position);
+      const rRange = Math.max(10, Number(r.max_range) || 300);
+
       const base = new THREE.Mesh(
-        new THREE.CylinderGeometry(3, 4.5, 4, 8),
-        new THREE.MeshStandardMaterial({ color: this.theme.radar, roughness: 0.4, metalness: 0.35 })
+        new THREE.CylinderGeometry(3.2, 4.8, 4.4, 8),
+        new THREE.MeshStandardMaterial({
+          color: this.theme.radar,
+          roughness: 0.4,
+          metalness: 0.35,
+        })
       );
-      base.position.copy(p).add(new THREE.Vector3(0, 2, 0));
+      base.position.copy(p).add(new THREE.Vector3(0, 2.2, 0));
       this.staticGroup.add(base);
 
-      const domeGeo = new THREE.SphereGeometry(r.max_range, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+      const dish = new THREE.Mesh(
+        new THREE.SphereGeometry(2.6, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: this.theme.radar, wireframe: true })
+      );
+      dish.position.copy(p).add(new THREE.Vector3(0, 4.6, 0));
+      this.staticGroup.add(dish);
+
+      const domeGeo = new THREE.SphereGeometry(rRange, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
       const dome = new THREE.LineSegments(
         new THREE.WireframeGeometry(domeGeo),
         new THREE.LineBasicMaterial({
           color: this.theme.radar,
           transparent: true,
-          opacity: this.themeName === "light" ? 0.18 : 0.12,
+          opacity: this.themeName === "dark" ? 0.16 : this.themeName === "light" ? 0.18 : 0.12,
         })
       );
       dome.position.copy(p);
       this.staticGroup.add(dome);
+
+      const rLabel = makeTextSprite(
+        `Radar ${r.id || "R"}`,
+        `${Math.round(rRange)} km · ${r.max_tracks ?? 25} trk`,
+        this.theme,
+        this.theme.spriteRadar,
+        true
+      );
+      rLabel.position.copy(p).add(new THREE.Vector3(0, 10.5, 0));
+      this.staticGroup.add(rLabel);
     }
 
+    // 3. Launchers + engagement rings + floating 3D launcher label
     for (const l of scenario.launchers || []) {
       const p = toThree(l.position);
+      const eRange = Math.max(5, Number(l.engagement_range) || 150);
+
       const box = new THREE.Mesh(
         new THREE.BoxGeometry(6, 4, 6),
-        new THREE.MeshStandardMaterial({ color: this.theme.launcher, roughness: 0.35, metalness: 0.3 })
+        new THREE.MeshStandardMaterial({
+          color: this.theme.launcher,
+          roughness: 0.35,
+          metalness: 0.3,
+        })
       );
       box.position.copy(p).add(new THREE.Vector3(0, 2, 0));
       this.staticGroup.add(box);
 
-      const ringGeo = new THREE.RingGeometry(
-        Math.max(1, l.engagement_range - 0.8),
-        l.engagement_range,
-        48
-      );
+      const ringGeo = new THREE.RingGeometry(Math.max(1, eRange - 0.9), eRange, 48);
       const ring = new THREE.Mesh(
         ringGeo,
         new THREE.MeshBasicMaterial({
           color: this.theme.launcher,
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: this.themeName === "light" ? 0.32 : 0.22,
+          opacity: this.themeName === "dark" ? 0.32 : this.themeName === "light" ? 0.32 : 0.24,
         })
       );
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(p.x, 0.2, p.z);
       this.staticGroup.add(ring);
+
+      const lLabel = makeTextSprite(
+        `Launcher ${l.id || "L"}`,
+        `${l.magazine ?? 0} ammo · ${Math.round(eRange)} km`,
+        this.theme,
+        this.theme.spriteLauncher,
+        true
+      );
+      lLabel.position.copy(p).add(new THREE.Vector3(0, 9.5, 0));
+      this.staticGroup.add(lLabel);
     }
 
+    // 4. Live Attacker Wave Previews (formation airframes + vector lines + wave badge)
     if (showWaveVectors && Array.isArray(scenario.waves)) {
       for (const w of scenario.waves) {
+        const waveTime = Number(w.time) || 0;
         for (const t of w.threats || []) {
-          if (!t.origin || !t.destination || (t.count ?? 1) <= 0) continue;
+          const count = Number(t.count) || 0;
+          if (!t.origin || !t.destination || count <= 0) continue;
           const orig = toThree(t.origin);
           const dest = toThree(t.destination);
           const color = THREAT_COLORS[t.type] ?? 0xf43f5e;
+          const hexStr = `#${color.toString(16).padStart(6, "0")}`;
 
-          const marker = new THREE.Mesh(
-            new THREE.OctahedronGeometry(3.4),
-            new THREE.MeshBasicMaterial({ color, wireframe: true })
+          // Render individual airframe formation markers up to 20 so count changes show live in 3D
+          const visibleCount = Math.min(count, 20);
+          const dirXZ = new THREE.Vector2(dest.x - orig.x, dest.z - orig.z);
+          if (dirXZ.lengthSq() < 1e-4) dirXZ.set(1, 0);
+          dirXZ.normalize();
+          const perpXZ = new THREE.Vector2(-dirXZ.y, dirXZ.x);
+
+          for (let m = 0; m < visibleCount; m++) {
+            const rank = Math.floor((m + 1) / 2);
+            const side = m % 2 === 1 ? 1 : -1;
+            const offsetX = m === 0 ? 0 : perpXZ.x * side * rank * 4.5 - dirXZ.x * rank * 3.2;
+            const offsetZ = m === 0 ? 0 : perpXZ.y * side * rank * 4.5 - dirXZ.y * rank * 3.2;
+
+            const marker = new THREE.Mesh(
+              new THREE.OctahedronGeometry(t.type === "ICBM" ? 3.2 : 2.5),
+              new THREE.MeshBasicMaterial({ color })
+            );
+            marker.position.set(orig.x + offsetX, orig.y, orig.z + offsetZ);
+            this.previewVectorsGroup.add(marker);
+          }
+
+          const targetTag = t.target_site ? ` → ${t.target_site}` : "";
+          const waveBadge = makeTextSprite(
+            `${count}× ${t.type}${targetTag}`,
+            `T+${waveTime}s`,
+            this.theme,
+            hexStr,
+            true
           );
-          marker.position.copy(orig);
-          this.previewVectorsGroup.add(marker);
+          waveBadge.position.copy(orig).add(new THREE.Vector3(0, 10, 0));
+          this.previewVectorsGroup.add(waveBadge);
 
           const pts = [];
           if (t.type === "ICBM") {
-            const steps = 20;
+            const steps = 24;
             for (let k = 0; k <= steps; k++) {
               const f = k / steps;
               const x = orig.x + (dest.x - orig.x) * f;
@@ -496,7 +604,7 @@ export class SceneManager {
               dashSize: 6,
               gapSize: 4,
               transparent: true,
-              opacity: this.themeName === "light" ? 0.72 : 0.55,
+              opacity: this.themeName === "light" ? 0.75 : 0.62,
             })
           );
           line.computeLineDistances();
@@ -515,7 +623,7 @@ export class SceneManager {
       const ringMat = this._siteRings.get(s.id);
       if (ringMat) {
         ringMat.color.setHex(s.hits > 0 ? this.theme.siteHit : this.theme.siteIntact);
-        ringMat.opacity = s.hits > 0 ? 0.88 : 0.6;
+        ringMat.opacity = s.hits > 0 ? 0.9 : 0.65;
       }
     }
 
@@ -548,7 +656,7 @@ export class SceneManager {
       if ((ev.type === "kill" || ev.type === "leak") && ev.position) {
         this.spawnBurst(
           toThree(ev.position),
-          ev.type === "kill" ? this.theme.launcher : this.theme.siteHit
+          ev.type === "kill" ? this.theme.interceptor : this.theme.siteHit
         );
       }
     }
@@ -577,7 +685,7 @@ export class SceneManager {
         new THREE.LineBasicMaterial({
           color,
           transparent: true,
-          opacity: this.themeName === "light" ? 0.65 : 0.45,
+          opacity: this.themeName === "light" ? 0.65 : 0.52,
         })
       );
       this.dynamicGroup.add(line);
@@ -587,7 +695,7 @@ export class SceneManager {
   spawnBurst(position, color) {
     const mesh = new THREE.Mesh(
       new THREE.SphereGeometry(1, 12, 12),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, wireframe: true })
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88, wireframe: true })
     );
     mesh.position.copy(position);
     this.fxGroup.add(mesh);

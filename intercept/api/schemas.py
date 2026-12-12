@@ -20,46 +20,46 @@ class LauncherInput(BaseModel):
     """A defensive interceptor launcher battery."""
     id: str = Field(default="L1")
     position: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
-    magazine: int = Field(default=10, ge=0, le=500)
-    reload_time: float = Field(default=5.0, ge=0.0, le=120.0)
-    engagement_range: float = Field(default=150.0, gt=0.0, le=1000.0)
+    magazine: int = Field(default=10, ge=0, le=2000)
+    reload_time: float = Field(default=5.0, ge=0.0, le=300.0)
+    engagement_range: float = Field(default=150.0, ge=5.0, le=2000.0)
 
 
 class RadarInput(BaseModel):
     """A ground radar station."""
     id: str = Field(default="R1")
     position: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
-    max_range: float = Field(default=300.0, gt=0.0, le=2000.0)
+    max_range: float = Field(default=300.0, ge=10.0, le=5000.0)
     detection_probability: float = Field(default=0.95, ge=0.0, le=1.0)
-    max_tracks: int = Field(default=25, ge=1, le=500)
+    max_tracks: int = Field(default=25, ge=1, le=2000)
 
 
 class AttackerGroupInput(BaseModel):
     """A group of incoming attackers of a chosen type and count."""
     type: str = Field(default="CRUISE", description="ICBM, CRUISE, DRONE, or FIGHTER")
-    count: int = Field(default=2, ge=0, le=200)
+    count: int = Field(default=2, ge=0, le=500)
     target_site: Optional[str] = Field(default="AUTO", description="Target site ID or 'AUTO'")
     bearing: str = Field(default="AUTO", description="AUTO, N, NE, E, SE, S, SW, W, NW")
-    distance_km: Optional[float] = Field(default=None, gt=5.0, le=1500.0)
+    distance_km: Optional[float] = Field(default=140.0, ge=5.0, le=3000.0)
     origin: Optional[List[float]] = Field(default=None)
     destination: Optional[List[float]] = Field(default=None)
-    spawn_time: float = Field(default=0.0, ge=0.0, le=3600.0)
+    spawn_time: float = Field(default=0.0, ge=0.0, le=7200.0)
 
 
 class InterceptorInput(BaseModel):
     """Interceptor missile parameters."""
-    speed: float = Field(default=1500.0, gt=50.0, le=20000.0)
+    speed: float = Field(default=1500.0, ge=50.0, le=50000.0)
     cost: float = Field(default=2.0, ge=0.0)
-    kill_probability: float = Field(default=0.75, ge=0.0, le=1.0)
+    kill_probability: float = Field(default=0.75, ge=0.01, le=1.0)
     seeker_range: float = Field(default=15.0, ge=0.0)
-    max_range: float = Field(default=150.0, gt=1.0)
+    max_range: float = Field(default=150.0, ge=1.0)
 
 
 class CustomScenarioPayload(BaseModel):
     """User-authored custom scenario definition."""
-    name: str = Field(default="custom_defense", min_length=1, max_length=80)
+    name: str = Field(default="custom_defense", min_length=1, max_length=120)
     description: str = Field(default="")
-    duration: float = Field(default=300.0, gt=10.0, le=3600.0)
+    duration: float = Field(default=300.0, ge=10.0, le=10000.0)
     sites: List[SiteInput] = Field(default_factory=list)
     launchers: List[LauncherInput] = Field(default_factory=list)
     radars: List[RadarInput] = Field(default_factory=list)

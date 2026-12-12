@@ -6,7 +6,6 @@ import {
   fetchScenarioDetail,
   fetchScenarios,
   getTrainingJob,
-  previewCustomScenario,
   runSimulation,
   saveCustomScenario,
   startTraining,
@@ -44,24 +43,30 @@ const SITE_TYPE_LABELS = {
   CITY: "Population Center",
 };
 
+const THREAT_ALTITUDES = {
+  ICBM: 100,
+  FIGHTER: 10,
+  CRUISE: 2,
+  DRONE: 1,
+};
+
+const BEARING_DEGREES = {
+  N: 90,
+  NE: 45,
+  E: 0,
+  SE: 315,
+  S: 270,
+  SW: 225,
+  W: 180,
+  NW: 135,
+};
+
 const BEARINGS = ["AUTO", "N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const THREAT_TYPES = ["ICBM", "CRUISE", "DRONE", "FIGHTER"];
+const LOCAL_SCENARIOS_KEY = "intercept-saved-custom-scenarios-v1";
 
-const state = {
-  currentView: "landing",
-  theme: "default",
-  scenarios: [],
-  siteTypeDefaults: { ...DEFAULT_SITE_VALUES },
-  simData: null,
-  frameIdx: 0,
-  playing: false,
-  timer: null,
-  speed: 1,
-  renderedEventCount: 0,
-  builderOpen: false,
-  previewDebounce: null,
-  consoleInitialized: false,
-  builder: {
+function createDefaultBuilderState() {
+  return {
     sites: [
       { id: "S1", type: "HEADQUARTERS", name: "Central Command HQ", value: 1000, x: 0, y: 0 },
       { id: "S2", type: "AIRSTRIP", name: "Alpha Airstrip", value: 600, x: 35, y: 20 },
@@ -81,11 +86,67 @@ const state = {
     radars: [
       { id: "R1", x: 5, y: 10, max_range: 340, detection_probability: 0.96, max_tracks: 30 },
     ],
-  },
+  };
+}
+
+const state = {
+  currentView: "landing",
+  theme: "default",
+  scenarios: [],
+  localScenarios: {},
+  siteTypeDefaults: { ...DEFAULT_SITE_VALUES },
+  simData: null,
+  frameIdx: 0,
+  playing: false,
+  timer: null,
+  speed: 1,
+  renderedEventCount: 0,
+  builderOpen: false,
+  consoleInitialized: false,
+  builder: createDefaultBuilderState(),
 };
+
+function loadLocalScenariosMap() {
+  try {
+    const raw = localStorage.getItem(LOCAL_SCENARIOS_KEY);
+    state.localScenarios = raw ? JSON.parse(raw) : {};
+  } catch (_e) {
+    state.localScenarios = {};
+  }
+}
+
+function persistLocalScenariosMap() {
+  try {
+    localStorage.setItem(LOCAL_SCENARIOS_KEY, JSON.stringify(state.localScenarios));
+  } catch (_e) {
+    // ignore storage quota errors
+  }
+}
+
+function slugifyName(name) {
+  const cleaned = String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned || "custom_scenario";
+}
 
 function setStatus(text) {
   el("sim-status").textContent = text;
+}
+
+function showBuilderFeedback(msg, isError = false) {
+  const box = el("builder-save-feedback");
+  if (!box) return;
+  box.textContent = msg;
+  box.classList.toggle("is-error", isError);
+  box.classList.remove("hidden");
+}
+
+function hideBuilderFeedback() {
+  const box = el("builder-save-feedback");
+  if (box) box.classList.add("hidden");
 }
 
 function escapeHtml(str) {
@@ -96,7 +157,36 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-// ── Theme Switcher (Default / Dark / Light) ───────────────────────────
+// ── Global Slim Number Stepper Handler (Simulation Setup + Builder Tables) ──
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".step-btn");
+  if (!btn) return;
+
+  let input = null;
+  if (btn.dataset.stepTarget) {
+    input = el(btn.dataset.stepTarget);
+  } else if (btn.parentElement) {
+    input = btn.parentElement.querySelector('input[type="number"]');
+  }
+  if (!input || input.disabled) return;
+
+  const delta = Number(btn.dataset.step ?? btn.dataset.stepDelta ?? input.step ?? 1);
+  const stepStr = String(Math.abs(delta));
+  const decimals = stepStr.includes(".") ? stepStr.split(".")[1].length : 0;
+
+  let next = (Number(input.value) || 0) + delta;
+  if (input.min !== "" && !Number.isNaN(Number(input.min))) {
+    next = Math.max(Number(input.min), next);
+  }
+  if (input.max !== "" && !Number.isNaN(Number(input.max))) {
+    next = Math.min(Number(input.max), next);
+  }
+  input.value = decimals > 0 ? next.toFixed(decimals) : String(Math.round(next));
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+// ── Theme Switcher (Default / Dark [Black & Greens] / Light) ───────────
 
 function setAppTheme(themeName) {
   const valid = ["default", "dark", "light"].includes(themeName) ? themeName : "default";
@@ -105,7 +195,7 @@ function setAppTheme(themeName) {
   try {
     localStorage.setItem("intercept-theme", valid);
   } catch (_e) {
-    // ignore storage quota errors
+    // ignore
   }
 
   document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
@@ -151,7 +241,6 @@ function navigateTo(viewName, options = {}) {
   });
   updateNavGlider();
 
-  // Show "+ Custom Scenario" shortcut in topbar only while inside 3D Console
   el("toggle-builder-btn").classList.toggle("hidden", viewName !== "console");
 
   Object.entries(VIEWS).forEach(([key, node]) => {
@@ -228,7 +317,6 @@ document.querySelectorAll("[data-launch-objective]").forEach((btn) => {
   );
 });
 
-// Landing Hero interactive objective mode pills
 document.querySelectorAll("[data-hero-mode]").forEach((pill) => {
   pill.addEventListener("click", () => {
     document.querySelectorAll("[data-hero-mode]").forEach((p) => p.classList.remove("active"));
@@ -271,7 +359,6 @@ function initGuideView() {
     }
   });
 
-  // Update active TOC item as the user scrolls the guide
   const guideScroller = el("view-guide");
   guideScroller.addEventListener("scroll", () => {
     let current = `guide-${GUIDE_SECTIONS[0].id}`;
@@ -333,12 +420,15 @@ function updateLaunchers(launchers) {
   }
   container.innerHTML = launchers
     .map((l) => {
-      const pct = l.cap > 0 ? Math.round((l.mag / l.cap) * 100) : 0;
-      const stateText = l.ready ? "Ready" : "Reload";
+      const mag = l.mag ?? l.magazine ?? 0;
+      const cap = l.cap ?? l.magazine ?? 0;
+      const ready = l.ready ?? true;
+      const pct = cap > 0 ? Math.round((mag / cap) * 100) : 0;
+      const stateText = ready ? "Ready" : "Reload";
       return `
         <div class="launcher-row">
           <span><strong>${escapeHtml(l.id)}</strong> · ${stateText}</span>
-          <span class="mono">${l.mag}/${l.cap}</span>
+          <span class="mono">${mag}/${cap}</span>
           <div class="mag-bar"><div class="mag-fill" style="width:${pct}%"></div></div>
         </div>
       `;
@@ -429,19 +519,129 @@ function syncDeleteButtonVisibility() {
   el("delete-scenario-btn").classList.toggle("hidden", !(entry && entry.is_custom));
 }
 
+// ── Instant 0ms Client-Side 3D Preview Compiler ───────────────────────
+
+function payloadToPreviewScenario(payload) {
+  const sites = (payload.sites || []).map((s, idx) => ({
+    id: s.id || `S${idx + 1}`,
+    name: s.name || `Site ${idx + 1}`,
+    type: String(s.type || "BASE").toUpperCase(),
+    position: [Number(s.position?.[0]) || 0, Number(s.position?.[1]) || 0, 0],
+    value: Number(s.value) >= 0 ? Number(s.value) : 500,
+  }));
+  const sitesById = Object.fromEntries(sites.map((s) => [s.id, s]));
+
+  const launchers = (payload.launchers || []).map((l, idx) => ({
+    id: l.id || `L${idx + 1}`,
+    position: [Number(l.position?.[0]) || 0, Number(l.position?.[1]) || 0, 0],
+    magazine: Number(l.magazine) || 0,
+    reload_time: Number(l.reload_time) ?? 4,
+    engagement_range: Number(l.engagement_range) || 150,
+  }));
+
+  const radars = (payload.radars || []).map((r, idx) => ({
+    id: r.id || `R${idx + 1}`,
+    position: [Number(r.position?.[0]) || 0, Number(r.position?.[1]) || 0, 0],
+    max_range: Number(r.max_range) || 300,
+    detection_probability: Number(r.detection_probability) || 0.95,
+    max_tracks: Number(r.max_tracks) || 25,
+  }));
+
+  const wavesByTime = new Map();
+  (payload.attackers || []).forEach((grp, grpIdx) => {
+    const ttype = String(grp.type || "CRUISE").toUpperCase();
+    const count = Math.max(0, Number(grp.count) || 0);
+    if (count <= 0) return;
+
+    const alt = THREAT_ALTITUDES[ttype] ?? 2;
+    const spawnTime = Math.max(0, Number(grp.spawn_time) || 0);
+    const targetId = grp.target_site && grp.target_site !== "AUTO" ? grp.target_site : null;
+
+    let targets = [];
+    if (targetId && sitesById[targetId]) {
+      targets = [{ sid: targetId, pos: sitesById[targetId].position, cnt: count }];
+    } else if (sites.length > 0) {
+      const sorted = [...sites].sort((a, b) => b.value - a.value);
+      const baseN = Math.floor(count / sorted.length);
+      const rem = count % sorted.length;
+      sorted.forEach((sObj, sIdx) => {
+        const cHere = baseN + (sIdx < rem ? 1 : 0);
+        if (cHere > 0) targets.push({ sid: sObj.id, pos: sObj.position, cnt: cHere });
+      });
+    } else if (launchers.length > 0) {
+      targets = [{ sid: null, pos: launchers[0].position, cnt: count }];
+    } else {
+      targets = [{ sid: null, pos: [0, 0, 0], cnt: count }];
+    }
+
+    targets.forEach((tgt, subIdx) => {
+      const distKm =
+        Number(grp.distance_km) ||
+        (ttype === "ICBM" ? 240 : ttype === "DRONE" ? 95 : 140);
+      const bKey = String(grp.bearing || "AUTO").toUpperCase();
+      const deg =
+        bKey in BEARING_DEGREES
+          ? BEARING_DEGREES[bKey]
+          : (grpIdx * 137.5 + subIdx * 55) % 360;
+      const rad = (deg * Math.PI) / 180;
+      const origin = [
+        Math.round((tgt.pos[0] + distKm * Math.cos(rad)) * 10) / 10,
+        Math.round((tgt.pos[1] + distKm * Math.sin(rad)) * 10) / 10,
+        alt,
+      ];
+      if (!wavesByTime.has(spawnTime)) wavesByTime.set(spawnTime, []);
+      wavesByTime.get(spawnTime).push({
+        type: ttype,
+        count: tgt.cnt,
+        origin,
+        destination: tgt.pos,
+        target_site: tgt.sid || undefined,
+      });
+    });
+  });
+
+  const waves = [...wavesByTime.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([time, threats]) => ({ time, threats }));
+
+  return {
+    name: payload.name,
+    duration: payload.duration,
+    salvo_size: payload.salvo_size,
+    doctrine: payload.doctrine,
+    interceptor_config: payload.interceptor,
+    sites,
+    launchers,
+    radars,
+    waves,
+  };
+}
+
 async function previewSelectedScenarioStatic() {
   const selected = el("scenario-select").value;
   if (!selected || state.builderOpen) return;
+
+  if (state.localScenarios[selected]) {
+    const compiled = payloadToPreviewScenario(state.localScenarios[selected]);
+    scene.loadScenarioAssets(compiled, { showWaveVectors: true });
+    updateSitesHUD(compiled.sites.map((s) => ({ ...s, hits: 0 })));
+    updateLaunchers(compiled.launchers);
+    return;
+  }
+
   try {
     const detail = await fetchScenarioDetail(selected);
     scene.loadScenarioAssets(detail, { showWaveVectors: true });
     updateSitesHUD((detail.sites || []).map((s) => ({ ...s, hits: 0 })));
+    updateLaunchers(detail.launchers || []);
   } catch (_err) {
     // non-fatal
   }
 }
 
 async function loadMetadata(selectFilename = null) {
+  loadLocalScenariosMap();
+
   const [catRes, scRes, polRes] = await Promise.all([
     fetchCatalog().catch(() => null),
     fetchScenarios(),
@@ -454,13 +654,37 @@ async function loadMetadata(selectFilename = null) {
     }
   }
 
-  state.scenarios = scRes.scenarios || [];
+  const serverList = (scRes.scenarios || []).map((s) => ({
+    ...s,
+    is_custom: Boolean(s.is_custom) || !["basic_icbm.yaml", "cruise_swarm.yaml", "drone_wave.yaml", "mixed_salvo.yaml"].includes(s.filename),
+  }));
+  const serverFilenames = new Set(serverList.map((s) => s.filename));
+
+  // Merge any locally saved custom scenarios not yet written to disk
+  for (const [fname, payload] of Object.entries(state.localScenarios)) {
+    if (!serverFilenames.has(fname)) {
+      const totalT = (payload.attackers || []).reduce((a, g) => a + (Number(g.count) || 0), 0);
+      serverList.push({
+        filename: fname,
+        name: payload.name || fname,
+        duration: payload.duration || 300,
+        launchers: (payload.launchers || []).length,
+        radars: (payload.radars || []).length,
+        threats: totalT,
+        is_custom: true,
+        is_local_only: true,
+      });
+    }
+  }
+
+  state.scenarios = serverList;
   const scSel = el("scenario-select");
   const prevVal = selectFilename || scSel.value;
   scSel.innerHTML = state.scenarios
     .map((s) => {
-      const customBadge = s.is_custom ? " (custom)" : "";
-      return `<option value="${escapeHtml(s.filename)}">${escapeHtml(s.filename)}${customBadge} · ${s.launchers}L, ${s.threats ?? "?"}T</option>`;
+      const customBadge = s.is_custom ? " [Custom]" : "";
+      const tTag = s.threats !== undefined ? `, ${s.threats}T` : "";
+      return `<option value="${escapeHtml(s.filename)}">${escapeHtml(s.filename)}${customBadge} (${s.launchers}L${tTag})</option>`;
     })
     .join("");
 
@@ -493,21 +717,34 @@ function playSimResult(data) {
   startPlayback();
 }
 
-// ── Custom Scenario Builder Logic ──────────────────────────────────────
+// ── Tabular Custom Scenario Builder Logic ─────────────────────────────
+
+function numStepperHTML(role, idx, val, { step = 1, min = "", max = "", title = "" } = {}) {
+  const minAttr = min !== "" ? `min="${min}"` : "";
+  const maxAttr = max !== "" ? `max="${max}"` : "";
+  return `
+    <div class="num-stepper" title="${escapeHtml(title)}">
+      <button type="button" class="step-btn" data-step-delta="${-step}" tabindex="-1" aria-label="Decrease">−</button>
+      <input type="number" data-role="${role}" data-idx="${idx}" value="${val}" step="${step}" ${minAttr} ${maxAttr} />
+      <button type="button" class="step-btn" data-step-delta="${step}" tabindex="-1" aria-label="Increase">+</button>
+    </div>
+  `;
+}
 
 function collectBuilderPayload() {
+  const maxRange = Math.max(20, Number(el("b-ic-range").value) || 160);
   return {
     name: (el("b-name").value || "custom_scenario").trim(),
     description: `Custom scenario (${state.builder.sites.length} sites, ${state.builder.launchers.length} launchers)`,
-    duration: Number(el("b-duration").value) || 300,
+    duration: Math.max(10, Number(el("b-duration").value) || 300),
     salvo_size: Math.max(1, Math.min(5, Number(el("b-salvo").value) || 2)),
     doctrine: el("b-doctrine").value || "shoot_look_shoot",
     interceptor: {
-      speed: Number(el("b-ic-speed").value) || 1500,
-      cost: 2.0,
+      speed: Math.max(50, Number(el("b-ic-speed").value) || 1800),
+      cost: Math.max(0, Number(el("b-ic-cost").value) ?? 2.0),
       kill_probability: Math.max(0.05, Math.min(0.99, Number(el("b-ic-pk").value) || 0.75)),
       seeker_range: 15.0,
-      max_range: 160.0,
+      max_range: maxRange,
     },
     sites: state.builder.sites.map((s, idx) => ({
       id: s.id || `S${idx + 1}`,
@@ -537,14 +774,14 @@ function collectBuilderPayload() {
         count: Math.max(0, Number(a.count) || 0),
         target_site: a.target_site || "AUTO",
         bearing: a.bearing || "AUTO",
-        distance_km: Math.max(15, Number(a.distance_km) || 140),
+        distance_km: Math.max(10, Number(a.distance_km) || 140),
         spawn_time: Math.max(0, Number(a.spawn_time) || 0),
       })),
     overwrite: true,
   };
 }
 
-function scheduleLiveBuilderPreview() {
+function syncBuilderTo3DInstant() {
   const totalAttackers = state.builder.attackers.reduce(
     (acc, a) => acc + (Number(a.count) || 0),
     0
@@ -554,38 +791,33 @@ function scheduleLiveBuilderPreview() {
     0
   );
   el("builder-summary-note").textContent =
-    `${state.builder.sites.length} sites (value ${totalValue}) · ${totalAttackers} attackers · ${state.builder.launchers.length}L / ${state.builder.radars.length}R`;
+    `${state.builder.sites.length} sites (val ${totalValue}) · ${totalAttackers} attackers · ${state.builder.launchers.length} launchers · ${state.builder.radars.length} radars`;
 
   if (!state.builderOpen) return;
-  if (state.previewDebounce) clearTimeout(state.previewDebounce);
-  state.previewDebounce = setTimeout(async () => {
-    try {
-      stopPlayback();
-      const preview = await previewCustomScenario(collectBuilderPayload());
-      scene.loadScenarioAssets(preview, { showWaveVectors: true });
-      updateSitesHUD((preview.sites || []).map((s) => ({ ...s, hits: 0 })));
-    } catch (_err) {
-      // ignore transient typing validation errors
-    }
-  }, 180);
+  stopPlayback();
+
+  const compiled = payloadToPreviewScenario(collectBuilderPayload());
+  scene.loadScenarioAssets(compiled, { showWaveVectors: true });
+  updateSitesHUD(compiled.sites.map((s) => ({ ...s, hits: 0 })));
+  updateLaunchers(compiled.launchers);
 }
 
 function startMapPick(description, onPicked) {
   const banner = el("map-pick-banner");
-  el("map-pick-label").textContent = `Click 3D grid to place ${description}`;
+  el("map-pick-label").textContent = `Click anywhere on the 3D grid to place ${description}`;
   banner.classList.remove("hidden");
   scene.enableMapPick((simPos) => {
     banner.classList.add("hidden");
     onPicked(simPos[0], simPos[1]);
     renderBuilderLists();
-    scheduleLiveBuilderPreview();
+    syncBuilderTo3DInstant();
   });
 }
 
 function renderBuilderSites() {
-  const container = el("builder-sites-list");
+  const tbody = el("builder-sites-list");
   const typeOptions = Object.keys(SITE_TYPE_LABELS);
-  container.innerHTML = state.builder.sites
+  tbody.innerHTML = state.builder.sites
     .map((s, idx) => {
       const opts = typeOptions
         .map(
@@ -594,100 +826,87 @@ function renderBuilderSites() {
         )
         .join("");
       return `
-        <div class="b-card" data-idx="${idx}">
-          <div class="b-grid-site">
-            <select data-role="site-type" data-idx="${idx}">${opts}</select>
-            <input type="text" data-role="site-name" data-idx="${idx}" value="${escapeHtml(s.name)}" placeholder="Site name" />
-            <input type="number" data-role="site-val" data-idx="${idx}" value="${s.value}" min="0" step="50" title="Strategic value" />
-            <button type="button" class="btn btn-icon" data-role="site-del" data-idx="${idx}" title="Remove site" aria-label="Remove site">×</button>
-          </div>
-          <div class="b-grid-coords">
-            <input type="number" data-role="site-x" data-idx="${idx}" value="${s.x}" step="5" title="X (East km)" placeholder="X km" />
-            <input type="number" data-role="site-y" data-idx="${idx}" value="${s.y}" step="5" title="Y (North km)" placeholder="Y km" />
-            <button type="button" class="btn-pick" data-role="site-pick" data-idx="${idx}" title="Click on 3D map to place">Pick on map</button>
-          </div>
-        </div>
+        <tr>
+          <td><select data-role="site-type" data-idx="${idx}">${opts}</select></td>
+          <td><input type="text" data-role="site-name" data-idx="${idx}" value="${escapeHtml(s.name)}" placeholder="Site name" /></td>
+          <td>${numStepperHTML("site-val", idx, s.value, { step: 50, min: 0, max: 10000, title: "Strategic site value" })}</td>
+          <td>${numStepperHTML("site-x", idx, s.x, { step: 5, min: -340, max: 340, title: "East/West X coordinate (km)" })}</td>
+          <td>${numStepperHTML("site-y", idx, s.y, { step: 5, min: -340, max: 340, title: "North/South Y coordinate (km)" })}</td>
+          <td style="text-align:center"><button type="button" class="btn-pick" data-role="site-pick" data-idx="${idx}" title="Click on 3D grid to place">Map</button></td>
+          <td style="text-align:center"><button type="button" class="btn btn-icon" data-role="site-del" data-idx="${idx}" title="Remove site">×</button></td>
+        </tr>
       `;
     })
     .join("");
 }
 
 function renderBuilderAttackers() {
-  const container = el("builder-attackers-list");
-  container.innerHTML = state.builder.attackers
+  const tbody = el("builder-attackers-list");
+  tbody.innerHTML = state.builder.attackers
     .map((a, idx) => {
       const tOpts = THREAT_TYPES.map(
         (t) => `<option value="${t}" ${a.type === t ? "selected" : ""}>${t}</option>`
       ).join("");
       const siteOpts = [
-        `<option value="AUTO" ${a.target_site === "AUTO" ? "selected" : ""}>Target: All sites</option>`,
+        `<option value="AUTO" ${a.target_site === "AUTO" ? "selected" : ""}>All sites (auto)</option>`,
         ...state.builder.sites.map(
           (s) =>
-            `<option value="${escapeHtml(s.id)}" ${a.target_site === s.id ? "selected" : ""}>Target: ${escapeHtml(s.id)} (${escapeHtml(s.name)})</option>`
+            `<option value="${escapeHtml(s.id)}" ${a.target_site === s.id ? "selected" : ""}>${escapeHtml(s.id)} · ${escapeHtml(s.name)}</option>`
         ),
       ].join("");
       const bOpts = BEARINGS.map(
-        (b) =>
-          `<option value="${b}" ${a.bearing === b ? "selected" : ""}>Bearing: ${b}</option>`
+        (b) => `<option value="${b}" ${a.bearing === b ? "selected" : ""}>${b}</option>`
       ).join("");
       return `
-        <div class="b-card">
-          <div class="b-grid-attacker-top">
-            <select data-role="att-type" data-idx="${idx}">${tOpts}</select>
-            <input type="number" data-role="att-count" data-idx="${idx}" value="${a.count}" min="0" max="200" title="Number of attackers" />
-            <select data-role="att-target" data-idx="${idx}">${siteOpts}</select>
-            <button type="button" class="btn btn-icon" data-role="att-del" data-idx="${idx}" title="Remove group" aria-label="Remove group">×</button>
-          </div>
-          <div class="b-grid-attacker-bot">
-            <select data-role="att-bearing" data-idx="${idx}">${bOpts}</select>
-            <input type="number" data-role="att-dist" data-idx="${idx}" value="${a.distance_km}" min="20" max="1000" step="10" title="Spawn distance (km)" placeholder="Dist km" />
-            <input type="number" data-role="att-time" data-idx="${idx}" value="${a.spawn_time}" min="0" max="3600" step="5" title="Wave time (T+seconds)" placeholder="T+s" />
-          </div>
-        </div>
+        <tr>
+          <td><select data-role="att-type" data-idx="${idx}">${tOpts}</select></td>
+          <td>${numStepperHTML("att-count", idx, a.count, { step: 1, min: 0, max: 200, title: "Number of attackers in group" })}</td>
+          <td><select data-role="att-target" data-idx="${idx}">${siteOpts}</select></td>
+          <td><select data-role="att-bearing" data-idx="${idx}">${bOpts}</select></td>
+          <td>${numStepperHTML("att-dist", idx, a.distance_km, { step: 10, min: 20, max: 1000, title: "Spawn distance from site (km)" })}</td>
+          <td>${numStepperHTML("att-time", idx, a.spawn_time, { step: 5, min: 0, max: 3600, title: "Wave spawn time (seconds)" })}</td>
+          <td style="text-align:center"><button type="button" class="btn btn-icon" data-role="att-del" data-idx="${idx}" title="Remove group">×</button></td>
+        </tr>
       `;
     })
     .join("");
 }
 
 function renderBuilderLaunchers() {
-  const container = el("builder-launchers-list");
-  container.innerHTML = state.builder.launchers
+  const tbody = el("builder-launchers-list");
+  tbody.innerHTML = state.builder.launchers
     .map(
       (l, idx) => `
-      <div class="b-card">
-        <div class="b-grid-launcher">
-          <input type="text" data-role="lch-id" data-idx="${idx}" value="${escapeHtml(l.id)}" title="Launcher ID" />
-          <input type="number" data-role="lch-x" data-idx="${idx}" value="${l.x}" step="5" title="X km" />
-          <input type="number" data-role="lch-y" data-idx="${idx}" value="${l.y}" step="5" title="Y km" />
-          <input type="number" data-role="lch-mag" data-idx="${idx}" value="${l.magazine}" min="0" max="200" title="Magazine capacity" />
-          <input type="number" data-role="lch-rld" data-idx="${idx}" value="${l.reload_time}" min="0" max="60" step="1" title="Reload delay (s)" />
-          <input type="number" data-role="lch-rng" data-idx="${idx}" value="${l.engagement_range}" min="10" max="600" step="10" title="Engagement range (km)" />
-          <button type="button" class="btn-pick" data-role="lch-pick" data-idx="${idx}" title="Place on 3D map">Pick</button>
-          <button type="button" class="btn btn-icon" data-role="lch-del" data-idx="${idx}" title="Remove launcher" aria-label="Remove launcher">×</button>
-        </div>
-      </div>
+      <tr>
+        <td><input type="text" data-role="lch-id" data-idx="${idx}" value="${escapeHtml(l.id)}" title="Launcher ID" /></td>
+        <td>${numStepperHTML("lch-x", idx, l.x, { step: 5, min: -340, max: 340, title: "X coordinate (km)" })}</td>
+        <td>${numStepperHTML("lch-y", idx, l.y, { step: 5, min: -340, max: 340, title: "Y coordinate (km)" })}</td>
+        <td>${numStepperHTML("lch-mag", idx, l.magazine, { step: 1, min: 0, max: 500, title: "Interceptor magazine ammo" })}</td>
+        <td>${numStepperHTML("lch-rld", idx, l.reload_time, { step: 1, min: 0, max: 120, title: "Reload delay (seconds)" })}</td>
+        <td>${numStepperHTML("lch-rng", idx, l.engagement_range, { step: 10, min: 10, max: 800, title: "Engagement range (km)" })}</td>
+        <td style="text-align:center"><button type="button" class="btn-pick" data-role="lch-pick" data-idx="${idx}" title="Click on 3D grid to place">Map</button></td>
+        <td style="text-align:center"><button type="button" class="btn btn-icon" data-role="lch-del" data-idx="${idx}" title="Remove launcher">×</button></td>
+      </tr>
     `
     )
     .join("");
 }
 
 function renderBuilderRadars() {
-  const container = el("builder-radars-list");
-  container.innerHTML = state.builder.radars
+  const tbody = el("builder-radars-list");
+  tbody.innerHTML = state.builder.radars
     .map(
       (r, idx) => `
-      <div class="b-card">
-        <div class="b-grid-radar">
-          <input type="text" data-role="rad-id" data-idx="${idx}" value="${escapeHtml(r.id)}" title="Radar ID" />
-          <input type="number" data-role="rad-x" data-idx="${idx}" value="${r.x}" step="5" title="X km" />
-          <input type="number" data-role="rad-y" data-idx="${idx}" value="${r.y}" step="5" title="Y km" />
-          <input type="number" data-role="rad-rng" data-idx="${idx}" value="${r.max_range}" min="20" max="1500" step="20" title="Max range (km)" />
-          <input type="number" data-role="rad-pd" data-idx="${idx}" value="${r.detection_probability}" min="0.1" max="1" step="0.02" title="Detection probability" />
-          <input type="number" data-role="rad-trk" data-idx="${idx}" value="${r.max_tracks}" min="1" max="200" title="Max tracks" />
-          <button type="button" class="btn-pick" data-role="rad-pick" data-idx="${idx}" title="Place on 3D map">Pick</button>
-          <button type="button" class="btn btn-icon" data-role="rad-del" data-idx="${idx}" title="Remove radar" aria-label="Remove radar">×</button>
-        </div>
-      </div>
+      <tr>
+        <td><input type="text" data-role="rad-id" data-idx="${idx}" value="${escapeHtml(r.id)}" title="Radar ID" /></td>
+        <td>${numStepperHTML("rad-x", idx, r.x, { step: 5, min: -340, max: 340, title: "X coordinate (km)" })}</td>
+        <td>${numStepperHTML("rad-y", idx, r.y, { step: 5, min: -340, max: 340, title: "Y coordinate (km)" })}</td>
+        <td>${numStepperHTML("rad-rng", idx, r.max_range, { step: 20, min: 20, max: 1500, title: "Maximum radar range (km)" })}</td>
+        <td>${numStepperHTML("rad-pd", idx, r.detection_probability, { step: 0.02, min: 0.1, max: 1.0, title: "Detection probability Pd" })}</td>
+        <td>${numStepperHTML("rad-trk", idx, r.max_tracks, { step: 5, min: 1, max: 300, title: "Simultaneous track capacity" })}</td>
+        <td style="text-align:center"><button type="button" class="btn-pick" data-role="rad-pick" data-idx="${idx}" title="Click on 3D grid to place">Map</button></td>
+        <td style="text-align:center"><button type="button" class="btn btn-icon" data-role="rad-del" data-idx="${idx}" title="Remove radar">×</button></td>
+      </tr>
     `
     )
     .join("");
@@ -704,7 +923,8 @@ function setBuilderOpen(open) {
   state.builderOpen = open;
   el("builder-drawer").classList.toggle("hidden", !open);
   el("workspace").classList.toggle("builder-open", open);
-  el("toggle-builder-btn").textContent = open ? "Close builder" : "+ Custom Scenario";
+  el("toggle-builder-btn").textContent = open ? "← Simulation Setup" : "+ Custom Scenario";
+  hideBuilderFeedback();
   if (!open) {
     scene.cancelMapPick();
     el("map-pick-banner").classList.add("hidden");
@@ -713,20 +933,33 @@ function setBuilderOpen(open) {
     scene.resize();
     if (open) {
       renderBuilderLists();
-      scheduleLiveBuilderPreview();
+      syncBuilderTo3DInstant();
+    } else {
+      previewSelectedScenarioStatic();
     }
   });
 }
 
 async function loadExistingScenarioIntoBuilder(filename) {
-  const detail = await fetchScenarioDetail(filename);
+  let detail = null;
+  if (state.localScenarios[filename]) {
+    detail = {
+      ...payloadToPreviewScenario(state.localScenarios[filename]),
+      is_custom: true,
+    };
+  } else {
+    detail = await fetchScenarioDetail(filename);
+  }
+
   el("b-name").value = detail.is_custom ? detail.name : `${detail.name}_custom`;
   el("b-duration").value = detail.duration ?? 300;
   el("b-salvo").value = detail.salvo_size ?? 2;
   el("b-doctrine").value = detail.doctrine ?? "shoot_look_shoot";
   if (detail.interceptor_config) {
     el("b-ic-speed").value = detail.interceptor_config.speed ?? 1500;
+    el("b-ic-cost").value = detail.interceptor_config.cost ?? 2.0;
     el("b-ic-pk").value = detail.interceptor_config.kill_probability ?? 0.75;
+    el("b-ic-range").value = detail.interceptor_config.max_range ?? 160;
   }
 
   state.builder.sites = (detail.sites || []).map((s, idx) => ({
@@ -780,13 +1013,13 @@ async function loadExistingScenarioIntoBuilder(filename) {
   setBuilderOpen(true);
 }
 
-el("builder-drawer").addEventListener("input", (e) => {
+function handleBuilderFieldEvent(e) {
   const t = e.target;
-  const role = t.dataset.role;
-  const idx = Number(t.dataset.idx);
+  const role = t.dataset?.role;
+  const idx = Number(t.dataset?.idx);
 
   if (role && !Number.isNaN(idx)) {
-    if (role === "site-type") {
+    if (role === "site-type" && state.builder.sites[idx]) {
       const s = state.builder.sites[idx];
       const prevDefault = state.siteTypeDefaults[s.type] ?? 500;
       s.type = t.value;
@@ -794,63 +1027,66 @@ el("builder-drawer").addEventListener("input", (e) => {
       if (Number(s.value) === prevDefault) s.value = newDefault;
       renderBuilderSites();
       renderBuilderAttackers();
-    } else if (role === "site-name") {
+    } else if (role === "site-name" && state.builder.sites[idx]) {
       state.builder.sites[idx].name = t.value;
       renderBuilderAttackers();
-    } else if (role === "site-val") {
+    } else if (role === "site-val" && state.builder.sites[idx]) {
       state.builder.sites[idx].value = Number(t.value);
-    } else if (role === "site-x") {
+    } else if (role === "site-x" && state.builder.sites[idx]) {
       state.builder.sites[idx].x = Number(t.value);
-    } else if (role === "site-y") {
+    } else if (role === "site-y" && state.builder.sites[idx]) {
       state.builder.sites[idx].y = Number(t.value);
-    } else if (role === "att-type") {
+    } else if (role === "att-type" && state.builder.attackers[idx]) {
       state.builder.attackers[idx].type = t.value;
       if (t.value === "ICBM" && state.builder.attackers[idx].distance_km < 180) {
         state.builder.attackers[idx].distance_km = 230;
         renderBuilderAttackers();
       }
-    } else if (role === "att-count") {
+    } else if (role === "att-count" && state.builder.attackers[idx]) {
       state.builder.attackers[idx].count = Number(t.value);
-    } else if (role === "att-target") {
+    } else if (role === "att-target" && state.builder.attackers[idx]) {
       state.builder.attackers[idx].target_site = t.value;
-    } else if (role === "att-bearing") {
+    } else if (role === "att-bearing" && state.builder.attackers[idx]) {
       state.builder.attackers[idx].bearing = t.value;
-    } else if (role === "att-dist") {
+    } else if (role === "att-dist" && state.builder.attackers[idx]) {
       state.builder.attackers[idx].distance_km = Number(t.value);
-    } else if (role === "att-time") {
+    } else if (role === "att-time" && state.builder.attackers[idx]) {
       state.builder.attackers[idx].spawn_time = Number(t.value);
-    } else if (role === "lch-id") {
+    } else if (role === "lch-id" && state.builder.launchers[idx]) {
       state.builder.launchers[idx].id = t.value;
-    } else if (role === "lch-x") {
+    } else if (role === "lch-x" && state.builder.launchers[idx]) {
       state.builder.launchers[idx].x = Number(t.value);
-    } else if (role === "lch-y") {
+    } else if (role === "lch-y" && state.builder.launchers[idx]) {
       state.builder.launchers[idx].y = Number(t.value);
-    } else if (role === "lch-mag") {
+    } else if (role === "lch-mag" && state.builder.launchers[idx]) {
       state.builder.launchers[idx].magazine = Number(t.value);
-    } else if (role === "lch-rld") {
+    } else if (role === "lch-rld" && state.builder.launchers[idx]) {
       state.builder.launchers[idx].reload_time = Number(t.value);
-    } else if (role === "lch-rng") {
+    } else if (role === "lch-rng" && state.builder.launchers[idx]) {
       state.builder.launchers[idx].engagement_range = Number(t.value);
-    } else if (role === "rad-id") {
+    } else if (role === "rad-id" && state.builder.radars[idx]) {
       state.builder.radars[idx].id = t.value;
-    } else if (role === "rad-x") {
+    } else if (role === "rad-x" && state.builder.radars[idx]) {
       state.builder.radars[idx].x = Number(t.value);
-    } else if (role === "rad-y") {
+    } else if (role === "rad-y" && state.builder.radars[idx]) {
       state.builder.radars[idx].y = Number(t.value);
-    } else if (role === "rad-rng") {
+    } else if (role === "rad-rng" && state.builder.radars[idx]) {
       state.builder.radars[idx].max_range = Number(t.value);
-    } else if (role === "rad-pd") {
+    } else if (role === "rad-pd" && state.builder.radars[idx]) {
       state.builder.radars[idx].detection_probability = Number(t.value);
-    } else if (role === "rad-trk") {
+    } else if (role === "rad-trk" && state.builder.radars[idx]) {
       state.builder.radars[idx].max_tracks = Number(t.value);
     }
   }
-  scheduleLiveBuilderPreview();
-});
+  syncBuilderTo3DInstant();
+}
+
+el("builder-drawer").addEventListener("input", handleBuilderFieldEvent);
+el("builder-drawer").addEventListener("change", handleBuilderFieldEvent);
 
 el("builder-drawer").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-role]");
-  if (!btn) return;
+  if (!btn || btn.tagName !== "BUTTON") return;
   const role = btn.dataset.role;
   const idx = Number(btn.dataset.idx);
   if (Number.isNaN(idx)) return;
@@ -858,7 +1094,7 @@ el("builder-drawer").addEventListener("click", (e) => {
   if (role === "site-del") {
     state.builder.sites.splice(idx, 1);
     renderBuilderLists();
-    scheduleLiveBuilderPreview();
+    syncBuilderTo3DInstant();
   } else if (role === "site-pick") {
     const s = state.builder.sites[idx];
     startMapPick(`site ${s.name || s.id}`, (x, y) => {
@@ -868,11 +1104,11 @@ el("builder-drawer").addEventListener("click", (e) => {
   } else if (role === "att-del") {
     state.builder.attackers.splice(idx, 1);
     renderBuilderAttackers();
-    scheduleLiveBuilderPreview();
+    syncBuilderTo3DInstant();
   } else if (role === "lch-del") {
     state.builder.launchers.splice(idx, 1);
     renderBuilderLaunchers();
-    scheduleLiveBuilderPreview();
+    syncBuilderTo3DInstant();
   } else if (role === "lch-pick") {
     const l = state.builder.launchers[idx];
     startMapPick(`launcher ${l.id}`, (x, y) => {
@@ -882,7 +1118,7 @@ el("builder-drawer").addEventListener("click", (e) => {
   } else if (role === "rad-del") {
     state.builder.radars.splice(idx, 1);
     renderBuilderRadars();
-    scheduleLiveBuilderPreview();
+    syncBuilderTo3DInstant();
   } else if (role === "rad-pick") {
     const r = state.builder.radars[idx];
     startMapPick(`radar ${r.id}`, (x, y) => {
@@ -893,7 +1129,8 @@ el("builder-drawer").addEventListener("click", (e) => {
 });
 
 el("add-site-btn").addEventListener("click", () => {
-  const n = state.builder.sites.length + 1;
+  const usedNums = state.builder.sites.map((s) => Number(String(s.id).replace(/\D/g, "")) || 0);
+  const n = Math.max(0, ...usedNums) + 1;
   const types = Object.keys(SITE_TYPE_LABELS);
   const stype = types[(n - 1) % types.length];
   state.builder.sites.push({
@@ -902,10 +1139,10 @@ el("add-site-btn").addEventListener("click", () => {
     name: `${SITE_TYPE_LABELS[stype]} ${n}`,
     value: state.siteTypeDefaults[stype] ?? 500,
     x: (n % 2 === 0 ? 1 : -1) * 25 * Math.ceil(n / 2),
-    y: 20,
+    y: 25,
   });
   renderBuilderLists();
-  scheduleLiveBuilderPreview();
+  syncBuilderTo3DInstant();
 });
 
 el("add-attacker-btn").addEventListener("click", () => {
@@ -918,35 +1155,52 @@ el("add-attacker-btn").addEventListener("click", () => {
     spawn_time: 0,
   });
   renderBuilderAttackers();
-  scheduleLiveBuilderPreview();
+  syncBuilderTo3DInstant();
 });
 
 el("add-launcher-btn").addEventListener("click", () => {
-  const n = state.builder.launchers.length + 1;
+  const usedNums = state.builder.launchers.map((l) => Number(String(l.id).replace(/\D/g, "")) || 0);
+  const n = Math.max(0, ...usedNums) + 1;
   state.builder.launchers.push({
     id: `L${n}`,
     x: (n - 1) * 25 - 20,
-    y: 0,
+    y: -15,
     magazine: 10,
     reload_time: 4,
     engagement_range: 150,
   });
   renderBuilderLaunchers();
-  scheduleLiveBuilderPreview();
+  syncBuilderTo3DInstant();
 });
 
 el("add-radar-btn").addEventListener("click", () => {
-  const n = state.builder.radars.length + 1;
+  const usedNums = state.builder.radars.map((r) => Number(String(r.id).replace(/\D/g, "")) || 0);
+  const n = Math.max(0, ...usedNums) + 1;
   state.builder.radars.push({
     id: `R${n}`,
-    x: 0,
-    y: (n - 1) * 25,
+    x: (n - 1) * 30,
+    y: 20,
     max_range: 320,
     detection_probability: 0.95,
     max_tracks: 25,
   });
   renderBuilderRadars();
-  scheduleLiveBuilderPreview();
+  syncBuilderTo3DInstant();
+});
+
+el("reset-builder-btn").addEventListener("click", () => {
+  state.builder = createDefaultBuilderState();
+  el("b-name").value = "custom_sector_alpha";
+  el("b-duration").value = "300";
+  el("b-salvo").value = "2";
+  el("b-doctrine").value = "shoot_look_shoot";
+  el("b-ic-speed").value = "1800";
+  el("b-ic-cost").value = "2.0";
+  el("b-ic-pk").value = "0.75";
+  el("b-ic-range").value = "160";
+  renderBuilderLists();
+  syncBuilderTo3DInstant();
+  showBuilderFeedback("Reset builder template to default assets");
 });
 
 el("toggle-builder-btn").addEventListener("click", () => {
@@ -975,14 +1229,40 @@ el("cancel-pick-btn").addEventListener("click", () => {
   el("map-pick-banner").classList.add("hidden");
 });
 
+async function persistBuilderScenario() {
+  const payload = collectBuilderPayload();
+  const fallbackName = `${slugifyName(payload.name)}.yaml`;
+  try {
+    const saved = await saveCustomScenario(payload);
+    // Remove from local-only fallback once confirmed on disk
+    if (state.localScenarios[saved.filename]) {
+      delete state.localScenarios[saved.filename];
+      persistLocalScenariosMap();
+    }
+    await loadMetadata(saved.filename);
+    showBuilderFeedback(
+      `Saved "${saved.filename}" — now active in Simulation setup and ready to test`
+    );
+    setStatus(`Saved custom scenario ${saved.filename}`);
+    return { filename: saved.filename, payload, onServer: true };
+  } catch (err) {
+    // Cache locally so the user never loses work even if an older server process wasn't restarted
+    state.localScenarios[fallbackName] = payload;
+    persistLocalScenariosMap();
+    await loadMetadata(fallbackName);
+    const hint = String(err.message).includes("405")
+      ? `Saved "${fallbackName}" in browser — restart run.bat server once to enable disk YAML saving & execution`
+      : `Saved locally (${err.message})`;
+    showBuilderFeedback(hint, true);
+    setStatus(hint);
+    return { filename: fallbackName, payload, onServer: false };
+  }
+}
+
 el("save-scenario-btn").addEventListener("click", async () => {
   el("save-scenario-btn").disabled = true;
   try {
-    const saved = await saveCustomScenario(collectBuilderPayload());
-    await loadMetadata(saved.filename);
-    setStatus(`Saved custom scenario ${saved.filename}`);
-  } catch (err) {
-    setStatus(`Save error: ${err.message}`);
+    await persistBuilderScenario();
   } finally {
     el("save-scenario-btn").disabled = false;
   }
@@ -991,23 +1271,28 @@ el("save-scenario-btn").addEventListener("click", async () => {
 el("run-custom-btn").addEventListener("click", async () => {
   stopPlayback();
   el("run-custom-btn").disabled = true;
-  setStatus("Running custom scenario...");
+  setStatus("Saving & running custom scenario...");
   try {
-    const customPayload = collectBuilderPayload();
+    const { filename, payload, onServer } = await persistBuilderScenario();
     const data = await runSimulation({
-      scenario_name: el("scenario-select").value || "mixed_salvo.yaml",
-      custom_scenario: customPayload,
+      scenario_name: filename,
+      custom_scenario: onServer ? undefined : payload,
       policy: el("policy-select").value,
       objective: el("objective-select").value,
-      doctrine: customPayload.doctrine,
-      salvo_size: customPayload.salvo_size,
+      doctrine: payload.doctrine,
+      salvo_size: payload.salvo_size,
       seed: Number(el("seed-input").value) || 42,
       dt: 0.25,
       frame_stride: 4,
     });
+    setBuilderOpen(false);
     playSimResult(data);
   } catch (err) {
-    setStatus(`Error: ${err.message}`);
+    const msg = String(err.message).includes("405") || String(err.message).includes("404")
+      ? "Please restart run.bat server once so FastAPI loads the custom scenario endpoints"
+      : `Run failed: ${err.message}`;
+    showBuilderFeedback(msg, true);
+    setStatus(msg);
   } finally {
     el("run-custom-btn").disabled = false;
   }
@@ -1017,7 +1302,11 @@ el("delete-scenario-btn").addEventListener("click", async () => {
   const filename = el("scenario-select").value;
   if (!filename) return;
   try {
-    await deleteCustomScenario(filename);
+    if (state.localScenarios[filename]) {
+      delete state.localScenarios[filename];
+      persistLocalScenariosMap();
+    }
+    await deleteCustomScenario(filename).catch(() => null);
     await loadMetadata("mixed_salvo.yaml");
     await previewSelectedScenarioStatic();
     setStatus(`Deleted ${filename}`);
@@ -1038,8 +1327,11 @@ el("run-btn").addEventListener("click", async () => {
   el("run-btn").disabled = true;
   setStatus("Running simulation...");
   try {
+    const selected = el("scenario-select").value;
+    const localPayload = state.localScenarios[selected];
     const data = await runSimulation({
-      scenario_name: el("scenario-select").value,
+      scenario_name: selected,
+      custom_scenario: localPayload || undefined,
       policy: el("policy-select").value,
       objective: el("objective-select").value,
       doctrine: el("doctrine-select").value || null,
@@ -1060,8 +1352,9 @@ el("compare-btn").addEventListener("click", async () => {
   box.classList.remove("hidden");
   box.textContent = "Running comparison...";
   try {
+    const selected = el("scenario-select").value;
     const payload = {
-      scenario_name: el("scenario-select").value,
+      scenario_name: selected,
       policy_a: el("policy-select").value,
       policy_b: el("compare-policy-select").value,
       objective: el("objective-select").value,
@@ -1069,6 +1362,8 @@ el("compare-btn").addEventListener("click", async () => {
     };
     if (state.builderOpen) {
       payload.custom_scenario = collectBuilderPayload();
+    } else if (state.localScenarios[selected]) {
+      payload.custom_scenario = state.localScenarios[selected];
     }
     const res = await comparePolicies(payload);
     const a = res.a;

@@ -17,11 +17,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Start the Intercept web server.")
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--reload", action="store_true")
+    parser.add_argument(
+        "--no-reload",
+        action="store_true",
+        help="Disable automatic code reload.",
+    )
     args = parser.parse_args()
 
     print(f"Starting Intercept server at http://{args.host}:{args.port}")
-    uvicorn.run("intercept.api.app:app", host=args.host, port=args.port, reload=args.reload)
+    uvicorn.run(
+        "intercept.api.app:app",
+        host=args.host,
+        port=args.port,
+        reload=not args.no_reload,
+    )
     return 0
 
 

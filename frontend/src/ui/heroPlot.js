@@ -87,21 +87,21 @@ function paletteForTheme(theme) {
   }
   if (theme === "dark") {
     return {
-      bg: "#18181a",
-      grid: "rgba(242, 242, 243, 0.06)",
-      ring: "rgba(242, 242, 243, 0.10)",
-      launcherRing: "rgba(76, 195, 138, 0.22)",
-      text: "#f2f2f3",
-      muted: "#94949c",
-      accent: "#52a8ff",
-      launcher: "#4cc38a",
-      site: "#eab308",
-      danger: "#e5484d",
+      bg: "#060b06",
+      grid: "rgba(118, 168, 50, 0.13)",
+      ring: "rgba(57, 211, 83, 0.24)",
+      launcherRing: "rgba(132, 169, 85, 0.34)",
+      text: "#ebf7e8",
+      muted: "#95b88b",
+      accent: "#39d353",
+      launcher: "#84cc16",
+      site: "#c7db63",
+      danger: "#fb7185",
       warn: "#f59e0b",
-      fighter: "#fb7185",
+      fighter: "#f43f5e",
       drone: "#a3e635",
-      trackBg: "rgba(18, 18, 19, 0.88)",
-      trackBorder: "rgba(242, 242, 243, 0.14)",
+      trackBg: "rgba(6, 12, 6, 0.92)",
+      trackBorder: "rgba(118, 168, 50, 0.36)",
     };
   }
   return {

@@ -6,7 +6,7 @@
   <title>Intercept — Air Defense &amp; WTA Research Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./src/styles.css" />
   <script type="importmap">
     {
@@ -48,7 +48,7 @@
 
         <div class="theme-control" role="group" aria-label="Color theme">
           <button type="button" class="theme-btn active" data-theme-pick="default" title="Default tactical slate">Default</button>
-          <button type="button" class="theme-btn" data-theme-pick="dark" title="Neutral dark graphite">Dark</button>
+          <button type="button" class="theme-btn" data-theme-pick="dark" title="Black, olive, military &amp; radar green">Dark</button>
           <button type="button" class="theme-btn" data-theme-pick="light" title="High-contrast daylight">Light</button>
         </div>
       </div>
@@ -57,7 +57,6 @@
     <!-- VIEW 1: LANDING PAGE -->
     <div id="view-landing" class="view-layer view-scrollable active" role="region" aria-label="Landing overview">
       <div class="landing-container">
-        <!-- Asymmetric Split Hero -->
         <section class="hero-split">
           <div class="hero-copy stagger-1">
             <div class="hero-eyebrow mono">
@@ -85,7 +84,6 @@
             </div>
           </div>
 
-          <!-- Real Interactive Product Visual: Live WTA Engagement Plot -->
           <div class="hero-visual-card stagger-2">
             <div class="visual-card-head">
               <div>
@@ -126,7 +124,6 @@
           </div>
         </section>
 
-        <!-- Section 2: Objective Postures -->
         <section class="landing-section stagger-3">
           <div class="section-head">
             <div>
@@ -170,7 +167,6 @@
           </div>
         </section>
 
-        <!-- Section 3: Varied Rhythm Benchmark + Architecture Snapshot -->
         <section class="landing-section stagger-4">
           <div class="benchmark-layout">
             <div class="benchmark-main-card">
@@ -246,64 +242,84 @@
     <!-- VIEW 2: 3D SIMULATION CONSOLE -->
     <div id="view-console" class="view-layer view-console-shell" role="region" aria-label="3D simulation console" hidden>
       <div class="workspace" id="workspace">
-        <aside class="panel panel-left">
+        <!-- Left Panel: Simulation Setup -->
+        <aside class="panel panel-left" id="sim-setup-panel">
           <section class="panel-section">
-            <h2>Simulation setup</h2>
-            <label for="scenario-select">Scenario</label>
-            <div class="select-with-action">
-              <select id="scenario-select"></select>
-              <button id="delete-scenario-btn" type="button" class="btn btn-icon hidden" title="Delete custom scenario" aria-label="Delete custom scenario">×</button>
-            </div>
-            <div class="btn-row">
-              <button id="open-builder-btn" type="button" class="btn btn-secondary btn-xs">+ Create scenario</button>
-              <button id="edit-scenario-btn" type="button" class="btn btn-secondary btn-xs">Edit in builder</button>
+            <div class="panel-title-row">
+              <h2>Simulation setup</h2>
             </div>
 
-            <label for="policy-select">Primary policy</label>
-            <select id="policy-select"></select>
+            <div class="field-group">
+              <label for="scenario-select">Active scenario</label>
+              <div class="select-with-action">
+                <select id="scenario-select"></select>
+                <button id="delete-scenario-btn" type="button" class="btn btn-icon hidden" title="Delete custom scenario" aria-label="Delete custom scenario">×</button>
+              </div>
+              <div class="btn-row">
+                <button id="open-builder-btn" type="button" class="btn btn-secondary btn-sm">+ Create custom</button>
+                <button id="edit-scenario-btn" type="button" class="btn btn-secondary btn-sm">Edit scenario</button>
+              </div>
+            </div>
 
-            <label for="objective-select">Objective mode</label>
-            <select id="objective-select">
-              <option value="balanced">Balanced (0.6 / 0.3 / 0.1)</option>
-              <option value="maximise_defence">Maximise defence (1.0 / 0.1 / 0.0)</option>
-              <option value="minimise_cost">Minimise cost (0.3 / 1.0 / 0.0)</option>
-              <option value="maximise_attacker_loss">Maximise attacker loss (0.2 / 0.1 / 1.0)</option>
-            </select>
+            <div class="field-group">
+              <label for="policy-select">Primary WTA policy</label>
+              <select id="policy-select"></select>
+            </div>
+
+            <div class="field-group">
+              <label for="objective-select">Objective priority</label>
+              <select id="objective-select">
+                <option value="balanced">Balanced (0.6 / 0.3 / 0.1)</option>
+                <option value="maximise_defence">Maximise defence (1.0 / 0.1 / 0.0)</option>
+                <option value="minimise_cost">Minimise cost (0.3 / 1.0 / 0.0)</option>
+                <option value="maximise_attacker_loss">Maximise attacker loss (0.2 / 0.1 / 1.0)</option>
+              </select>
+            </div>
 
             <div class="row-2">
-              <div>
-                <label for="doctrine-select">Doctrine</label>
+              <div class="field-group">
+                <label for="doctrine-select">Fire doctrine</label>
                 <select id="doctrine-select">
                   <option value="">Scenario default</option>
                   <option value="shoot_look_shoot">Shoot-Look-Shoot</option>
                   <option value="shoot_shoot">Shoot-Shoot</option>
                 </select>
               </div>
-              <div>
+              <div class="field-group">
                 <label for="seed-input">Random seed</label>
-                <input id="seed-input" type="number" value="42" />
+                <div class="num-stepper stepper-tall">
+                  <button type="button" class="step-btn" data-step-target="seed-input" data-step="-1" aria-label="Decrease seed">−</button>
+                  <input id="seed-input" type="number" value="42" step="1" />
+                  <button type="button" class="step-btn" data-step-target="seed-input" data-step="1" aria-label="Increase seed">+</button>
+                </div>
               </div>
             </div>
 
-            <button id="run-btn" type="button" class="btn btn-primary">Run simulation</button>
+            <button id="run-btn" type="button" class="btn btn-primary btn-block">Run simulation</button>
           </section>
 
           <section class="panel-section">
-            <h2>Policy comparison</h2>
-            <label for="compare-policy-select">Compare against</label>
-            <select id="compare-policy-select"></select>
-            <button id="compare-btn" type="button" class="btn btn-secondary">Run side-by-side</button>
+            <h2>Side-by-side comparison</h2>
+            <div class="field-group">
+              <label for="compare-policy-select">Challenger policy</label>
+              <select id="compare-policy-select"></select>
+            </div>
+            <button id="compare-btn" type="button" class="btn btn-secondary btn-block">Compare on same seed</button>
             <div id="compare-output" class="compare-box hidden"></div>
           </section>
 
           <section class="panel-section">
-            <h2>Train PPO agent</h2>
+            <h2>Train PPO model</h2>
             <div class="row-2">
-              <div>
+              <div class="field-group">
                 <label for="train-episodes">Episodes</label>
-                <input id="train-episodes" type="number" value="24" min="4" max="500" />
+                <div class="num-stepper stepper-tall">
+                  <button type="button" class="step-btn" data-step-target="train-episodes" data-step="-8" aria-label="Decrease episodes">−</button>
+                  <input id="train-episodes" type="number" value="24" min="8" max="500" step="8" />
+                  <button type="button" class="step-btn" data-step-target="train-episodes" data-step="8" aria-label="Increase episodes">+</button>
+                </div>
               </div>
-              <div>
+              <div class="field-group">
                 <label for="train-obj">Objective</label>
                 <select id="train-obj">
                   <option value="balanced">Balanced</option>
@@ -313,107 +329,234 @@
                 </select>
               </div>
             </div>
-            <button id="train-btn" type="button" class="btn btn-secondary">Start training job</button>
-            <div id="train-status" class="mono-note">Idle</div>
+            <button id="train-btn" type="button" class="btn btn-secondary btn-block">Start training job</button>
+            <div id="train-status" class="mono-note">Idle · checkpoints save to models/</div>
           </section>
         </aside>
 
-        <!-- Docked Custom Scenario Builder Drawer -->
-        <section id="builder-drawer" class="builder-drawer hidden">
+        <!-- Spacious Tabular Custom Scenario Builder (replaces left panel when open so 3D viewport stays wide) -->
+        <section id="builder-drawer" class="builder-drawer hidden" aria-label="Custom scenario builder">
           <div class="builder-header">
-            <div>
-              <h2>Custom scenario builder</h2>
-              <span class="mono-note" id="builder-summary-note">Live 3D preview active</span>
+            <div class="builder-header-left">
+              <button id="close-builder-btn" type="button" class="btn btn-secondary btn-sm" title="Return to Simulation setup">
+                ← Setup
+              </button>
+              <div>
+                <h2>Custom scenario builder</h2>
+                <div class="mono-note" id="builder-summary-note">All edits reflect live in the 3D window</div>
+              </div>
             </div>
-            <button id="close-builder-btn" type="button" class="btn btn-icon" title="Close builder" aria-label="Close builder">×</button>
+            <button id="reset-builder-btn" type="button" class="btn btn-secondary btn-sm" title="Reset builder defaults">
+              Reset template
+            </button>
           </div>
 
           <div id="map-pick-banner" class="map-pick-banner hidden">
             <span id="map-pick-label">Click anywhere on the 3D grid to place item</span>
-            <button id="cancel-pick-btn" type="button" class="btn btn-xs btn-secondary">Cancel</button>
+            <button id="cancel-pick-btn" type="button" class="btn btn-sm btn-secondary">Cancel pick</button>
           </div>
 
           <div class="builder-body">
+            <!-- Block 1: General & Interceptor -->
             <div class="builder-block">
               <div class="builder-block-head">
-                <h3>1. General &amp; interceptor</h3>
+                <h3>1. Scenario &amp; interceptor parameters</h3>
               </div>
-              <div class="row-2">
-                <div>
-                  <label for="b-name">Scenario name</label>
-                  <input id="b-name" type="text" value="custom_sector_alpha" placeholder="sector_alpha" />
-                </div>
-                <div>
-                  <label for="b-duration">Duration (s)</label>
-                  <input id="b-duration" type="number" value="300" min="30" max="3600" />
-                </div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 34%">Scenario name</th>
+                      <th style="width: 22%">Duration (s)</th>
+                      <th style="width: 20%">Salvo shots</th>
+                      <th style="width: 24%">Fire doctrine</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>
+                        <input id="b-name" type="text" value="custom_sector_alpha" placeholder="sector_alpha" />
+                      </td>
+                      <td>
+                        <div class="num-stepper">
+                          <button type="button" class="step-btn" data-step-target="b-duration" data-step="-30">−</button>
+                          <input id="b-duration" type="number" value="300" min="30" max="3600" step="30" />
+                          <button type="button" class="step-btn" data-step-target="b-duration" data-step="30">+</button>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="num-stepper">
+                          <button type="button" class="step-btn" data-step-target="b-salvo" data-step="-1">−</button>
+                          <input id="b-salvo" type="number" value="2" min="1" max="5" step="1" />
+                          <button type="button" class="step-btn" data-step-target="b-salvo" data-step="1">+</button>
+                        </div>
+                      </td>
+                      <td>
+                        <select id="b-doctrine">
+                          <option value="shoot_look_shoot">Shoot-Look-Shoot</option>
+                          <option value="shoot_shoot">Shoot-Shoot</option>
+                        </select>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-              <div class="row-4">
-                <div>
-                  <label for="b-salvo">Salvo</label>
-                  <input id="b-salvo" type="number" value="2" min="1" max="5" />
-                </div>
-                <div>
-                  <label for="b-doctrine">Doctrine</label>
-                  <select id="b-doctrine">
-                    <option value="shoot_look_shoot">SLS</option>
-                    <option value="shoot_shoot">SS</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="b-ic-speed">Speed (m/s)</label>
-                  <input id="b-ic-speed" type="number" value="1800" min="200" max="15000" step="100" />
-                </div>
-                <div>
-                  <label for="b-ic-pk">Base Pk</label>
-                  <input id="b-ic-pk" type="number" value="0.75" min="0.1" max="0.99" step="0.05" />
-                </div>
+
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 34%">Interceptor speed (m/s)</th>
+                      <th style="width: 22%">Missile cost</th>
+                      <th style="width: 22%">Base hit Pk</th>
+                      <th style="width: 22%">Max range (km)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>
+                        <div class="num-stepper">
+                          <button type="button" class="step-btn" data-step-target="b-ic-speed" data-step="-100">−</button>
+                          <input id="b-ic-speed" type="number" value="1800" min="200" max="20000" step="100" />
+                          <button type="button" class="step-btn" data-step-target="b-ic-speed" data-step="100">+</button>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="num-stepper">
+                          <button type="button" class="step-btn" data-step-target="b-ic-cost" data-step="-0.5">−</button>
+                          <input id="b-ic-cost" type="number" value="2.0" min="0.5" max="100" step="0.5" />
+                          <button type="button" class="step-btn" data-step-target="b-ic-cost" data-step="0.5">+</button>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="num-stepper">
+                          <button type="button" class="step-btn" data-step-target="b-ic-pk" data-step="-0.05">−</button>
+                          <input id="b-ic-pk" type="number" value="0.75" min="0.10" max="0.99" step="0.05" />
+                          <button type="button" class="step-btn" data-step-target="b-ic-pk" data-step="0.05">+</button>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="num-stepper">
+                          <button type="button" class="step-btn" data-step-target="b-ic-range" data-step="-10">−</button>
+                          <input id="b-ic-range" type="number" value="160" min="20" max="1000" step="10" />
+                          <button type="button" class="step-btn" data-step-target="b-ic-range" data-step="10">+</button>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </div>
 
+            <!-- Block 2: Sites to Defend -->
             <div class="builder-block">
               <div class="builder-block-head">
                 <h3>2. Sites to defend</h3>
-                <button id="add-site-btn" type="button" class="btn btn-xs btn-secondary">+ Add site</button>
+                <button id="add-site-btn" type="button" class="btn btn-sm btn-secondary">+ Add site</button>
               </div>
-              <div class="builder-col-hint">Type · Name · Strategic value · X / Y (km)</div>
-              <div id="builder-sites-list" class="builder-rows"></div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 22%">Site type</th>
+                      <th style="width: 24%">Site name</th>
+                      <th style="width: 16%">Value</th>
+                      <th style="width: 14%">X (km)</th>
+                      <th style="width: 14%">Y (km)</th>
+                      <th style="width: 10%; text-align: center" colspan="2">Place</th>
+                    </tr>
+                  </thead>
+                  <tbody id="builder-sites-list"></tbody>
+                </table>
+              </div>
             </div>
 
+            <!-- Block 3: Attackers -->
             <div class="builder-block">
               <div class="builder-block-head">
                 <h3>3. Attackers (types &amp; counts)</h3>
-                <button id="add-attacker-btn" type="button" class="btn btn-xs btn-secondary">+ Add wave group</button>
+                <button id="add-attacker-btn" type="button" class="btn btn-sm btn-secondary">+ Add attacker group</button>
               </div>
-              <div class="builder-col-hint">Type · Count · Target site · Bearing · Dist (km) · T+s</div>
-              <div id="builder-attackers-list" class="builder-rows"></div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 17%">Threat type</th>
+                      <th style="width: 15%">Count</th>
+                      <th style="width: 24%">Target site</th>
+                      <th style="width: 14%">Bearing</th>
+                      <th style="width: 14%">Dist (km)</th>
+                      <th style="width: 12%">Time (s)</th>
+                      <th style="width: 4%"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="builder-attackers-list"></tbody>
+                </table>
+              </div>
             </div>
 
+            <!-- Block 4: Defensive Launchers -->
             <div class="builder-block">
               <div class="builder-block-head">
                 <h3>4. Defensive launchers</h3>
-                <button id="add-launcher-btn" type="button" class="btn btn-xs btn-secondary">+ Add launcher</button>
+                <button id="add-launcher-btn" type="button" class="btn btn-sm btn-secondary">+ Add launcher</button>
               </div>
-              <div class="builder-col-hint">ID · X / Y (km) · Ammo · Reload (s) · Range (km)</div>
-              <div id="builder-launchers-list" class="builder-rows"></div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 11%">ID</th>
+                      <th style="width: 16%">X (km)</th>
+                      <th style="width: 16%">Y (km)</th>
+                      <th style="width: 15%">Ammo</th>
+                      <th style="width: 15%">Reload (s)</th>
+                      <th style="width: 16%">Range (km)</th>
+                      <th style="width: 11%; text-align: center" colspan="2">Place</th>
+                    </tr>
+                  </thead>
+                  <tbody id="builder-launchers-list"></tbody>
+                </table>
+              </div>
             </div>
 
+            <!-- Block 5: Defensive Radars -->
             <div class="builder-block">
               <div class="builder-block-head">
                 <h3>5. Defensive radars</h3>
-                <button id="add-radar-btn" type="button" class="btn btn-xs btn-secondary">+ Add radar</button>
+                <button id="add-radar-btn" type="button" class="btn btn-sm btn-secondary">+ Add radar</button>
               </div>
-              <div class="builder-col-hint">ID · X / Y (km) · Max range (km) · Pd · Tracks</div>
-              <div id="builder-radars-list" class="builder-rows"></div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 11%">ID</th>
+                      <th style="width: 16%">X (km)</th>
+                      <th style="width: 16%">Y (km)</th>
+                      <th style="width: 17%">Range (km)</th>
+                      <th style="width: 15%">Detect Pd</th>
+                      <th style="width: 14%">Tracks</th>
+                      <th style="width: 11%; text-align: center" colspan="2">Place</th>
+                    </tr>
+                  </thead>
+                  <tbody id="builder-radars-list"></tbody>
+                </table>
+              </div>
             </div>
           </div>
 
+          <div id="builder-save-feedback" class="builder-feedback hidden"></div>
+
           <div class="builder-footer">
-            <button id="save-scenario-btn" type="button" class="btn btn-secondary">Save YAML</button>
-            <button id="run-custom-btn" type="button" class="btn btn-primary">Run custom scenario</button>
+            <button id="save-scenario-btn" type="button" class="btn btn-secondary">
+              Save scenario
+            </button>
+            <button id="run-custom-btn" type="button" class="btn btn-primary">
+              Save &amp; test in 3D
+            </button>
           </div>
         </section>
 
+        <!-- Center 3D Viewport -->
         <main class="viewport">
           <div id="scene-container"></div>
           <div class="legend">
@@ -439,6 +582,7 @@
           </div>
         </main>
 
+        <!-- Right Panel: Live Telemetry -->
         <aside class="panel panel-right">
           <section class="panel-section">
             <h2>Live telemetry</h2>
@@ -477,7 +621,7 @@
 
           <section class="panel-section">
             <h2>Launchers</h2>
-            <div id="launcher-list" class="entity-list mono-note">No active data</div>
+            <div id="launcher-list" class="entity-list mono-note">No launchers</div>
           </section>
 
           <section class="panel-section panel-grow">
