@@ -12,10 +12,19 @@ import {
   startTraining,
 } from "./api/client.js";
 import { SceneManager } from "./scene/SceneManager.js";
+import { GUIDE_SECTIONS, renderGuideHTML } from "./ui/guideContent.js";
+import { HeroEngagementPlot } from "./ui/heroPlot.js";
 
 const el = (id) => document.getElementById(id);
 
 const scene = new SceneManager(el("scene-container"));
+
+const heroPlot = new HeroEngagementPlot(el("hero-plot-canvas"), {
+  prevented: el("hero-stat-prev"),
+  cost: el("hero-stat-cost"),
+  loss: el("hero-stat-loss"),
+  note: el("hero-mode-note"),
+});
 
 const DEFAULT_SITE_VALUES = {
   HEADQUARTERS: 1000,
@@ -39,6 +48,8 @@ const BEARINGS = ["AUTO", "N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const THREAT_TYPES = ["ICBM", "CRUISE", "DRONE", "FIGHTER"];
 
 const state = {
+  currentView: "landing",
+  theme: "default",
   scenarios: [],
   siteTypeDefaults: { ...DEFAULT_SITE_VALUES },
   simData: null,
@@ -49,6 +60,7 @@ const state = {
   renderedEventCount: 0,
   builderOpen: false,
   previewDebounce: null,
+  consoleInitialized: false,
   builder: {
     sites: [
       { id: "S1", type: "HEADQUARTERS", name: "Central Command HQ", value: 1000, x: 0, y: 0 },
@@ -84,6 +96,197 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+// ── Theme Switcher (Default / Dark / Light) ───────────────────────────
+
+function setAppTheme(themeName) {
+  const valid = ["default", "dark", "light"].includes(themeName) ? themeName : "default";
+  state.theme = valid;
+  document.documentElement.setAttribute("data-theme", valid);
+  try {
+    localStorage.setItem("intercept-theme", valid);
+  } catch (_e) {
+    // ignore storage quota errors
+  }
+
+  document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.themePick === valid);
+  });
+
+  scene.setTheme(valid);
+  heroPlot.setTheme(valid);
+}
+
+document.querySelectorAll("[data-theme-pick]").forEach((btn) => {
+  btn.addEventListener("click", () => setAppTheme(btn.dataset.themePick));
+});
+
+// ── Gliding Navigation & Smooth View Transitions ──────────────────────
+
+const VIEWS = {
+  landing: el("view-landing"),
+  console: el("view-console"),
+  guide: el("view-guide"),
+};
+
+function updateNavGlider() {
+  const activeTab = document.querySelector(`.nav-tab[data-nav="${state.currentView}"]`);
+  const glider = el("nav-glider");
+  if (!activeTab || !glider) return;
+  const x = activeTab.offsetLeft - 4;
+  const scale = activeTab.offsetWidth / 100;
+  glider.style.transform = `translate3d(${x}px, 0, 0) scaleX(${scale})`;
+}
+
+function navigateTo(viewName, options = {}) {
+  if (!VIEWS[viewName]) return;
+
+  if (viewName !== "console" && state.playing) {
+    stopPlayback();
+  }
+
+  state.currentView = viewName;
+
+  document.querySelectorAll(".nav-tab[data-nav]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.nav === viewName);
+  });
+  updateNavGlider();
+
+  // Show "+ Custom Scenario" shortcut in topbar only while inside 3D Console
+  el("toggle-builder-btn").classList.toggle("hidden", viewName !== "console");
+
+  Object.entries(VIEWS).forEach(([key, node]) => {
+    if (key === viewName) {
+      node.hidden = false;
+      node.classList.remove("active");
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          node.classList.add("active");
+        });
+      });
+    } else {
+      node.classList.remove("active");
+      node.hidden = true;
+    }
+  });
+
+  if (viewName === "landing") {
+    requestAnimationFrame(() => heroPlot.draw());
+  } else if (viewName === "console") {
+    requestAnimationFrame(() => {
+      scene.resize();
+      if (!state.consoleInitialized) {
+        state.consoleInitialized = true;
+        previewSelectedScenarioStatic();
+      }
+      if (options.objective) {
+        el("objective-select").value = options.objective;
+      }
+      if (options.openBuilder) {
+        setBuilderOpen(true);
+      }
+      if (options.autoRun) {
+        el("run-btn").click();
+      }
+    });
+  } else if (viewName === "guide") {
+    if (options.sectionId) {
+      requestAnimationFrame(() => {
+        const target = document.getElementById(options.sectionId);
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+          setActiveTocLink(options.sectionId);
+        }
+      });
+    }
+  }
+}
+
+document.querySelectorAll(".nav-tab[data-nav]").forEach((btn) => {
+  btn.addEventListener("click", () => navigateTo(btn.dataset.nav));
+});
+
+el("brand-home-btn").addEventListener("click", () => navigateTo("landing"));
+el("cta-open-console").addEventListener("click", () => navigateTo("console"));
+el("cta-open-guide").addEventListener("click", () => navigateTo("guide"));
+el("cta-open-builder").addEventListener("click", () =>
+  navigateTo("console", { openBuilder: true })
+);
+el("guide-to-console-btn").addEventListener("click", () => navigateTo("console"));
+
+document.querySelectorAll("[data-goto-guide]").forEach((btn) => {
+  btn.addEventListener("click", () =>
+    navigateTo("guide", { sectionId: btn.dataset.gotoGuide })
+  );
+});
+
+document.querySelectorAll("[data-launch-objective]").forEach((btn) => {
+  btn.addEventListener("click", () =>
+    navigateTo("console", {
+      objective: btn.dataset.launchObjective,
+      autoRun: true,
+    })
+  );
+});
+
+// Landing Hero interactive objective mode pills
+document.querySelectorAll("[data-hero-mode]").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    document.querySelectorAll("[data-hero-mode]").forEach((p) => p.classList.remove("active"));
+    pill.classList.add("active");
+    heroPlot.setMode(pill.dataset.heroMode);
+  });
+});
+
+window.addEventListener("resize", updateNavGlider);
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => {
+    updateNavGlider();
+    heroPlot.draw();
+  });
+}
+
+// ── System & ML Guide Initialization ──────────────────────────────────
+
+function setActiveTocLink(domId) {
+  document.querySelectorAll(".toc-link").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.target === domId);
+  });
+}
+
+function initGuideView() {
+  el("guide-content-root").innerHTML = renderGuideHTML();
+  const toc = el("guide-toc");
+  toc.innerHTML = GUIDE_SECTIONS.map(
+    (sec, idx) =>
+      `<button type="button" class="toc-link ${idx === 0 ? "active" : ""}" data-target="guide-${sec.id}">${escapeHtml(sec.title)}</button>`
+  ).join("");
+
+  toc.addEventListener("click", (e) => {
+    const btn = e.target.closest(".toc-link");
+    if (!btn) return;
+    const target = document.getElementById(btn.dataset.target);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      setActiveTocLink(btn.dataset.target);
+    }
+  });
+
+  // Update active TOC item as the user scrolls the guide
+  const guideScroller = el("view-guide");
+  guideScroller.addEventListener("scroll", () => {
+    let current = `guide-${GUIDE_SECTIONS[0].id}`;
+    for (const sec of GUIDE_SECTIONS) {
+      const node = document.getElementById(`guide-${sec.id}`);
+      if (node && node.getBoundingClientRect().top <= 160) {
+        current = `guide-${sec.id}`;
+      }
+    }
+    setActiveTocLink(current);
+  });
+}
+
+// ── 3D Console & Telemetry Logic ──────────────────────────────────────
+
 function updateKPIs(metrics, reward = null) {
   if (!metrics) return;
   el("kpi-defence").textContent = `${(metrics.defence_score * 100).toFixed(1)}%`;
@@ -105,14 +308,15 @@ function updateSitesHUD(sites) {
       const hits = s.hits || 0;
       const badge =
         hits > 0
-          ? `<span class="badge-hit">HIT ×${hits}</span>`
-          : `<span class="badge-intact">INTACT</span>`;
-      const stype = (s.type || "BASE").replace(/_/g, " ");
+          ? `<span class="badge-hit">Hit ×${hits}</span>`
+          : `<span class="badge-intact">Intact</span>`;
+      const rawType = String(s.type || "BASE").toLowerCase().replace(/_/g, " ");
+      const niceType = rawType.charAt(0).toUpperCase() + rawType.slice(1);
       return `
         <div class="site-row">
           <div class="site-meta">
             <span class="site-title">${escapeHtml(s.name || s.id)}</span>
-            <span class="site-sub">${escapeHtml(stype)} · VAL ${Math.round(s.value ?? 500)}</span>
+            <span class="site-sub">${escapeHtml(niceType)} · Value ${Math.round(s.value ?? 500)}</span>
           </div>
           ${badge}
         </div>
@@ -130,10 +334,11 @@ function updateLaunchers(launchers) {
   container.innerHTML = launchers
     .map((l) => {
       const pct = l.cap > 0 ? Math.round((l.mag / l.cap) * 100) : 0;
+      const stateText = l.ready ? "Ready" : "Reload";
       return `
         <div class="launcher-row">
-          <span><strong>${escapeHtml(l.id)}</strong> ${l.ready ? "RDY" : "RLD"}</span>
-          <span>${l.mag}/${l.cap}</span>
+          <span><strong>${escapeHtml(l.id)}</strong> · ${stateText}</span>
+          <span class="mono">${l.mag}/${l.cap}</span>
           <div class="mag-bar"><div class="mag-fill" style="width:${pct}%"></div></div>
         </div>
       `;
@@ -158,10 +363,11 @@ function appendEventsUpTo(t) {
       ev.type === "launch" ? "ev-launch" :
       ev.type === "miss" ? "ev-miss" : "";
     const detail = ev.threat_id || ev.target_id || "";
-    const siteTag = ev.site_name ? ` -> ${ev.site_name}` : "";
+    const siteTag = ev.site_name ? ` → ${ev.site_name}` : "";
+    const label = ev.type.charAt(0).toUpperCase() + ev.type.slice(1);
     const line = document.createElement("div");
     line.className = cls;
-    line.textContent = `[${ev.time.toFixed(1)}s] ${ev.type.toUpperCase()} ${detail}${siteTag}`;
+    line.textContent = `[${ev.time.toFixed(1)}s] ${label} ${detail}${siteTag}`;
     logEl.appendChild(line);
   }
   logEl.scrollTop = logEl.scrollHeight;
@@ -229,9 +435,7 @@ async function previewSelectedScenarioStatic() {
   try {
     const detail = await fetchScenarioDetail(selected);
     scene.loadScenarioAssets(detail, { showWaveVectors: true });
-    updateSitesHUD(
-      (detail.sites || []).map((s) => ({ ...s, hits: 0 }))
-    );
+    updateSitesHUD((detail.sites || []).map((s) => ({ ...s, hits: 0 })));
   } catch (_err) {
     // non-fatal
   }
@@ -255,8 +459,8 @@ async function loadMetadata(selectFilename = null) {
   const prevVal = selectFilename || scSel.value;
   scSel.innerHTML = state.scenarios
     .map((s) => {
-      const customBadge = s.is_custom ? " [Custom]" : "";
-      return `<option value="${escapeHtml(s.filename)}">${escapeHtml(s.filename)}${customBadge} (${s.launchers}L, ${s.threats ?? "?"}T)</option>`;
+      const customBadge = s.is_custom ? " (custom)" : "";
+      return `<option value="${escapeHtml(s.filename)}">${escapeHtml(s.filename)}${customBadge} · ${s.launchers}L, ${s.threats ?? "?"}T</option>`;
     })
     .join("");
 
@@ -274,6 +478,8 @@ async function loadMetadata(selectFilename = null) {
   el("compare-policy-select").innerHTML = polOptions;
   if (polRes.policies.some((p) => p.id === curPol)) el("policy-select").value = curPol;
   if (polRes.policies.some((p) => p.id === curCmp)) el("compare-policy-select").value = curCmp;
+
+  setStatus(`Ready · ${state.scenarios.length} scenarios, ${polRes.policies.length} policies`);
 }
 
 function playSimResult(data) {
@@ -283,9 +489,7 @@ function playSimResult(data) {
   el("scrubber").disabled = false;
   el("play-btn").disabled = false;
   showFrame(0, true);
-  setStatus(
-    `${data.scenario.name.toUpperCase()} | ${data.policy} | ${data.frames.length} FRAMES`
-  );
+  setStatus(`${data.scenario.name} · ${data.policy} · ${data.frames.length} frames`);
   startPlayback();
 }
 
@@ -350,7 +554,7 @@ function scheduleLiveBuilderPreview() {
     0
   );
   el("builder-summary-note").textContent =
-    `${state.builder.sites.length} sites (val ${totalValue}) · ${totalAttackers} attackers · ${state.builder.launchers.length}L / ${state.builder.radars.length}R`;
+    `${state.builder.sites.length} sites (value ${totalValue}) · ${totalAttackers} attackers · ${state.builder.launchers.length}L / ${state.builder.radars.length}R`;
 
   if (!state.builderOpen) return;
   if (state.previewDebounce) clearTimeout(state.previewDebounce);
@@ -361,14 +565,14 @@ function scheduleLiveBuilderPreview() {
       scene.loadScenarioAssets(preview, { showWaveVectors: true });
       updateSitesHUD((preview.sites || []).map((s) => ({ ...s, hits: 0 })));
     } catch (_err) {
-      // ignore transient validation error while typing
+      // ignore transient typing validation errors
     }
   }, 180);
 }
 
 function startMapPick(description, onPicked) {
   const banner = el("map-pick-banner");
-  el("map-pick-label").textContent = `Click 3D grid to place ${description}...`;
+  el("map-pick-label").textContent = `Click 3D grid to place ${description}`;
   banner.classList.remove("hidden");
   scene.enableMapPick((simPos) => {
     banner.classList.add("hidden");
@@ -394,13 +598,13 @@ function renderBuilderSites() {
           <div class="b-grid-site">
             <select data-role="site-type" data-idx="${idx}">${opts}</select>
             <input type="text" data-role="site-name" data-idx="${idx}" value="${escapeHtml(s.name)}" placeholder="Site name" />
-            <input type="number" data-role="site-val" data-idx="${idx}" value="${s.value}" min="0" step="50" title="Strategic Value" />
-            <button class="btn btn-icon" data-role="site-del" data-idx="${idx}" title="Remove site">✕</button>
+            <input type="number" data-role="site-val" data-idx="${idx}" value="${s.value}" min="0" step="50" title="Strategic value" />
+            <button type="button" class="btn btn-icon" data-role="site-del" data-idx="${idx}" title="Remove site" aria-label="Remove site">×</button>
           </div>
           <div class="b-grid-coords">
             <input type="number" data-role="site-x" data-idx="${idx}" value="${s.x}" step="5" title="X (East km)" placeholder="X km" />
             <input type="number" data-role="site-y" data-idx="${idx}" value="${s.y}" step="5" title="Y (North km)" placeholder="Y km" />
-            <button class="btn-pick" data-role="site-pick" data-idx="${idx}" title="Click on 3D map to place">Pick on Map</button>
+            <button type="button" class="btn-pick" data-role="site-pick" data-idx="${idx}" title="Click on 3D map to place">Pick on map</button>
           </div>
         </div>
       `;
@@ -416,7 +620,7 @@ function renderBuilderAttackers() {
         (t) => `<option value="${t}" ${a.type === t ? "selected" : ""}>${t}</option>`
       ).join("");
       const siteOpts = [
-        `<option value="AUTO" ${a.target_site === "AUTO" ? "selected" : ""}>Target: Auto (All Sites)</option>`,
+        `<option value="AUTO" ${a.target_site === "AUTO" ? "selected" : ""}>Target: All sites</option>`,
         ...state.builder.sites.map(
           (s) =>
             `<option value="${escapeHtml(s.id)}" ${a.target_site === s.id ? "selected" : ""}>Target: ${escapeHtml(s.id)} (${escapeHtml(s.name)})</option>`
@@ -424,7 +628,7 @@ function renderBuilderAttackers() {
       ].join("");
       const bOpts = BEARINGS.map(
         (b) =>
-          `<option value="${b}" ${a.bearing === b ? "selected" : ""}>Dir: ${b}</option>`
+          `<option value="${b}" ${a.bearing === b ? "selected" : ""}>Bearing: ${b}</option>`
       ).join("");
       return `
         <div class="b-card">
@@ -432,7 +636,7 @@ function renderBuilderAttackers() {
             <select data-role="att-type" data-idx="${idx}">${tOpts}</select>
             <input type="number" data-role="att-count" data-idx="${idx}" value="${a.count}" min="0" max="200" title="Number of attackers" />
             <select data-role="att-target" data-idx="${idx}">${siteOpts}</select>
-            <button class="btn btn-icon" data-role="att-del" data-idx="${idx}" title="Remove group">✕</button>
+            <button type="button" class="btn btn-icon" data-role="att-del" data-idx="${idx}" title="Remove group" aria-label="Remove group">×</button>
           </div>
           <div class="b-grid-attacker-bot">
             <select data-role="att-bearing" data-idx="${idx}">${bOpts}</select>
@@ -458,8 +662,8 @@ function renderBuilderLaunchers() {
           <input type="number" data-role="lch-mag" data-idx="${idx}" value="${l.magazine}" min="0" max="200" title="Magazine capacity" />
           <input type="number" data-role="lch-rld" data-idx="${idx}" value="${l.reload_time}" min="0" max="60" step="1" title="Reload delay (s)" />
           <input type="number" data-role="lch-rng" data-idx="${idx}" value="${l.engagement_range}" min="10" max="600" step="10" title="Engagement range (km)" />
-          <button class="btn-pick" data-role="lch-pick" data-idx="${idx}" title="Place on 3D map">Pick</button>
-          <button class="btn btn-icon" data-role="lch-del" data-idx="${idx}" title="Remove launcher">✕</button>
+          <button type="button" class="btn-pick" data-role="lch-pick" data-idx="${idx}" title="Place on 3D map">Pick</button>
+          <button type="button" class="btn btn-icon" data-role="lch-del" data-idx="${idx}" title="Remove launcher" aria-label="Remove launcher">×</button>
         </div>
       </div>
     `
@@ -480,8 +684,8 @@ function renderBuilderRadars() {
           <input type="number" data-role="rad-rng" data-idx="${idx}" value="${r.max_range}" min="20" max="1500" step="20" title="Max range (km)" />
           <input type="number" data-role="rad-pd" data-idx="${idx}" value="${r.detection_probability}" min="0.1" max="1" step="0.02" title="Detection probability" />
           <input type="number" data-role="rad-trk" data-idx="${idx}" value="${r.max_tracks}" min="1" max="200" title="Max tracks" />
-          <button class="btn-pick" data-role="rad-pick" data-idx="${idx}" title="Place on 3D map">Pick</button>
-          <button class="btn btn-icon" data-role="rad-del" data-idx="${idx}" title="Remove radar">✕</button>
+          <button type="button" class="btn-pick" data-role="rad-pick" data-idx="${idx}" title="Place on 3D map">Pick</button>
+          <button type="button" class="btn btn-icon" data-role="rad-del" data-idx="${idx}" title="Remove radar" aria-label="Remove radar">×</button>
         </div>
       </div>
     `
@@ -500,12 +704,11 @@ function setBuilderOpen(open) {
   state.builderOpen = open;
   el("builder-drawer").classList.toggle("hidden", !open);
   el("workspace").classList.toggle("builder-open", open);
-  el("toggle-builder-btn").textContent = open ? "Close Scenario Builder" : "+ Custom Scenario";
+  el("toggle-builder-btn").textContent = open ? "Close builder" : "+ Custom Scenario";
   if (!open) {
     scene.cancelMapPick();
     el("map-pick-banner").classList.add("hidden");
   }
-  // Allow CSS grid reflow before resizing Three.js canvas
   requestAnimationFrame(() => {
     scene.resize();
     if (open) {
@@ -559,9 +762,7 @@ async function loadExistingScenarioIntoBuilder(filename) {
     for (const t of w.threats || []) {
       const orig = t.origin || [100, 100, 2];
       const dest = t.destination || [0, 0, 0];
-      const dx = orig[0] - dest[0];
-      const dy = orig[1] - dest[1];
-      const dist = Math.max(20, Math.round(Math.hypot(dx, dy)));
+      const dist = Math.max(20, Math.round(Math.hypot(orig[0] - dest[0], orig[1] - dest[1])));
       groups.push({
         type: t.type || "CRUISE",
         count: t.count ?? 1,
@@ -579,7 +780,6 @@ async function loadExistingScenarioIntoBuilder(filename) {
   setBuilderOpen(true);
 }
 
-// Delegated input/click handling inside Builder Drawer
 el("builder-drawer").addEventListener("input", (e) => {
   const t = e.target;
   const role = t.dataset.role;
@@ -661,7 +861,7 @@ el("builder-drawer").addEventListener("click", (e) => {
     scheduleLiveBuilderPreview();
   } else if (role === "site-pick") {
     const s = state.builder.sites[idx];
-    startMapPick(`Site ${s.name || s.id}`, (x, y) => {
+    startMapPick(`site ${s.name || s.id}`, (x, y) => {
       s.x = x;
       s.y = y;
     });
@@ -675,7 +875,7 @@ el("builder-drawer").addEventListener("click", (e) => {
     scheduleLiveBuilderPreview();
   } else if (role === "lch-pick") {
     const l = state.builder.launchers[idx];
-    startMapPick(`Launcher ${l.id}`, (x, y) => {
+    startMapPick(`launcher ${l.id}`, (x, y) => {
       l.x = x;
       l.y = y;
     });
@@ -685,7 +885,7 @@ el("builder-drawer").addEventListener("click", (e) => {
     scheduleLiveBuilderPreview();
   } else if (role === "rad-pick") {
     const r = state.builder.radars[idx];
-    startMapPick(`Radar ${r.id}`, (x, y) => {
+    startMapPick(`radar ${r.id}`, (x, y) => {
       r.x = x;
       r.y = y;
     });
@@ -749,7 +949,13 @@ el("add-radar-btn").addEventListener("click", () => {
   scheduleLiveBuilderPreview();
 });
 
-el("toggle-builder-btn").addEventListener("click", () => setBuilderOpen(!state.builderOpen));
+el("toggle-builder-btn").addEventListener("click", () => {
+  if (state.currentView !== "console") {
+    navigateTo("console", { openBuilder: true });
+  } else {
+    setBuilderOpen(!state.builderOpen);
+  }
+});
 el("open-builder-btn").addEventListener("click", () => setBuilderOpen(true));
 el("close-builder-btn").addEventListener("click", () => setBuilderOpen(false));
 
@@ -758,9 +964,9 @@ el("edit-scenario-btn").addEventListener("click", async () => {
   if (!filename) return;
   try {
     await loadExistingScenarioIntoBuilder(filename);
-    setStatus(`LOADED ${filename.toUpperCase()} INTO BUILDER`);
+    setStatus(`Loaded ${filename} into builder`);
   } catch (err) {
-    setStatus(`ERROR: ${err.message}`);
+    setStatus(`Error: ${err.message}`);
   }
 });
 
@@ -774,9 +980,9 @@ el("save-scenario-btn").addEventListener("click", async () => {
   try {
     const saved = await saveCustomScenario(collectBuilderPayload());
     await loadMetadata(saved.filename);
-    setStatus(`SAVED CUSTOM SCENARIO: ${saved.filename}`);
+    setStatus(`Saved custom scenario ${saved.filename}`);
   } catch (err) {
-    setStatus(`SAVE ERROR: ${err.message}`);
+    setStatus(`Save error: ${err.message}`);
   } finally {
     el("save-scenario-btn").disabled = false;
   }
@@ -785,7 +991,7 @@ el("save-scenario-btn").addEventListener("click", async () => {
 el("run-custom-btn").addEventListener("click", async () => {
   stopPlayback();
   el("run-custom-btn").disabled = true;
-  setStatus("RUNNING CUSTOM SCENARIO...");
+  setStatus("Running custom scenario...");
   try {
     const customPayload = collectBuilderPayload();
     const data = await runSimulation({
@@ -801,7 +1007,7 @@ el("run-custom-btn").addEventListener("click", async () => {
     });
     playSimResult(data);
   } catch (err) {
-    setStatus(`ERROR: ${err.message}`);
+    setStatus(`Error: ${err.message}`);
   } finally {
     el("run-custom-btn").disabled = false;
   }
@@ -814,9 +1020,9 @@ el("delete-scenario-btn").addEventListener("click", async () => {
     await deleteCustomScenario(filename);
     await loadMetadata("mixed_salvo.yaml");
     await previewSelectedScenarioStatic();
-    setStatus(`DELETED ${filename}`);
+    setStatus(`Deleted ${filename}`);
   } catch (err) {
-    setStatus(`DELETE ERROR: ${err.message}`);
+    setStatus(`Delete error: ${err.message}`);
   }
 });
 
@@ -830,7 +1036,7 @@ el("scenario-select").addEventListener("change", () => {
 el("run-btn").addEventListener("click", async () => {
   stopPlayback();
   el("run-btn").disabled = true;
-  setStatus("RUNNING SIMULATION...");
+  setStatus("Running simulation...");
   try {
     const data = await runSimulation({
       scenario_name: el("scenario-select").value,
@@ -843,7 +1049,7 @@ el("run-btn").addEventListener("click", async () => {
     });
     playSimResult(data);
   } catch (err) {
-    setStatus(`ERROR: ${err.message}`);
+    setStatus(`Error: ${err.message}`);
   } finally {
     el("run-btn").disabled = false;
   }
@@ -852,7 +1058,7 @@ el("run-btn").addEventListener("click", async () => {
 el("compare-btn").addEventListener("click", async () => {
   const box = el("compare-output");
   box.classList.remove("hidden");
-  box.textContent = "Comparing...";
+  box.textContent = "Running comparison...";
   try {
     const payload = {
       scenario_name: el("scenario-select").value,
@@ -868,8 +1074,8 @@ el("compare-btn").addEventListener("click", async () => {
     const a = res.a;
     const b = res.b;
     box.innerHTML =
-      `<div><strong>A:</strong> ${escapeHtml(a.policy)}<br/>Def ${(a.summary.defence_score * 100).toFixed(1)}% · Cost ${a.summary.interceptor_cost_total.toFixed(1)} · Rew ${a.composite_reward.toFixed(1)}</div>` +
-      `<div style="margin-top:6px;"><strong>B:</strong> ${escapeHtml(b.policy)}<br/>Def ${(b.summary.defence_score * 100).toFixed(1)}% · Cost ${b.summary.interceptor_cost_total.toFixed(1)} · Rew ${b.composite_reward.toFixed(1)}</div>`;
+      `<div><strong>A · ${escapeHtml(a.policy)}</strong><br/>Defence ${(a.summary.defence_score * 100).toFixed(1)}% · Cost ${a.summary.interceptor_cost_total.toFixed(1)} · Reward ${a.composite_reward.toFixed(1)}</div>` +
+      `<div style="margin-top:8px;"><strong>B · ${escapeHtml(b.policy)}</strong><br/>Defence ${(b.summary.defence_score * 100).toFixed(1)}% · Cost ${b.summary.interceptor_cost_total.toFixed(1)} · Reward ${b.composite_reward.toFixed(1)}</div>`;
   } catch (err) {
     box.textContent = `Error: ${err.message}`;
   }
@@ -888,12 +1094,12 @@ el("train-btn").addEventListener("click", async () => {
       const updated = await getTrainingJob(job.job_id);
       if (updated.status === "completed") {
         clearInterval(poll);
-        statusEl.textContent = `Done: ${updated.checkpoint}`;
+        statusEl.textContent = `Completed · ${updated.checkpoint}`;
         el("train-btn").disabled = false;
         await loadMetadata();
       } else if (updated.status === "failed") {
         clearInterval(poll);
-        statusEl.textContent = `Failed: ${updated.error}`;
+        statusEl.textContent = `Failed · ${updated.error}`;
         el("train-btn").disabled = false;
       }
     }, 1500);
@@ -918,6 +1124,21 @@ el("speed-select").addEventListener("change", (e) => {
   if (state.playing) startPlayback();
 });
 
-loadMetadata()
-  .then(() => previewSelectedScenarioStatic())
-  .catch((err) => setStatus(`API ERROR: ${err.message}`));
+// ── Bootstrap ──────────────────────────────────────────────────────────
+
+initGuideView();
+
+let savedTheme = "default";
+try {
+  savedTheme = localStorage.getItem("intercept-theme") || "default";
+} catch (_e) {
+  savedTheme = "default";
+}
+setAppTheme(savedTheme);
+
+requestAnimationFrame(() => {
+  updateNavGlider();
+  heroPlot.draw();
+});
+
+loadMetadata().catch((err) => setStatus(`API error: ${err.message}`));
