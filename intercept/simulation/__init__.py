@@ -1,6 +1,13 @@
 """Intercept core simulation package."""
 
-from intercept.simulation.defence import Interceptor, InterceptorConfig, Launcher, RadarSite
+from intercept.simulation.defence import (
+    SITE_TYPE_DEFAULTS,
+    DefendedSite,
+    Interceptor,
+    InterceptorConfig,
+    Launcher,
+    RadarSite,
+)
 from intercept.simulation.engagement import (
     THREAT_TYPE_DIFFICULTY,
     EngagementResult,
@@ -19,8 +26,12 @@ from intercept.simulation.physics import (
 )
 from intercept.simulation.scenario import (
     ScenarioConfig,
+    build_custom_scenario,
     generate_random_scenario,
     load_scenario,
+    save_scenario,
+    scenario_from_dict,
+    scenario_to_dict,
 )
 from intercept.simulation.scoreboard import Scoreboard
 from intercept.simulation.threats import (
@@ -42,6 +53,8 @@ __all__ = [
     "Waypoint",
     "ThreatSpawner",
     "THREAT_DEFAULTS",
+    "SITE_TYPE_DEFAULTS",
+    "DefendedSite",
     "RadarSite",
     "Launcher",
     "InterceptorConfig",
@@ -61,6 +74,10 @@ __all__ = [
     "resolve_engagement",
     "ScenarioConfig",
     "load_scenario",
+    "save_scenario",
+    "scenario_from_dict",
+    "scenario_to_dict",
+    "build_custom_scenario",
     "generate_random_scenario",
     "WorldState",
     "Simulation",

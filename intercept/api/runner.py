@@ -5,11 +5,12 @@ from __future__ import annotations
 import copy
 import random
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from intercept.simulation.scenario import ScenarioConfig, load_scenario
+from intercept.api.schemas import CustomScenarioPayload
+from intercept.simulation.scenario import ScenarioConfig, build_custom_scenario, load_scenario
 from intercept.simulation.world import Simulation, WTAPolicy
 from intercept.wta.cost_functions import OBJECTIVE_PRESETS, ObjectiveWeights, composite_reward
 from intercept.wta.heuristics import HEURISTICS, do_nothing
@@ -19,6 +20,32 @@ ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 SCENARIOS_DIR = ROOT_DIR / "intercept" / "config" / "scenarios"
 MODELS_DIR = ROOT_DIR / "models"
 LOGS_DIR = ROOT_DIR / "logs"
+
+BUILT_IN_SCENARIOS = {
+    "basic_icbm.yaml",
+    "cruise_swarm.yaml",
+    "drone_wave.yaml",
+    "mixed_salvo.yaml",
+}
+
+
+def payload_to_scenario_config(payload: CustomScenarioPayload, seed: int = 42) -> ScenarioConfig:
+    """Convert a ``CustomScenarioPayload`` request body into a validated ``ScenarioConfig``."""
+    return build_custom_scenario(
+        name=payload.name,
+        description=payload.description,
+        duration=payload.duration,
+        sites=[s.model_dump(exclude_none=True) for s in payload.sites],
+        launchers=[l.model_dump() for l in payload.launchers],
+        radars=[r.model_dump() for r in payload.radars],
+        attackers=[a.model_dump(exclude_none=True) for a in payload.attackers],
+        waves=payload.waves,
+        interceptor_config=payload.interceptor.model_dump() if payload.interceptor else None,
+        salvo_size=payload.salvo_size,
+        doctrine=payload.doctrine,
+        objective=payload.objective,
+        seed=seed,
+    )
 
 
 def list_available_policies() -> List[Dict[str, str]]:
@@ -63,6 +90,8 @@ def snapshot_frame(sim: Simulation) -> Dict[str, Any]:
                 "vel": [round(float(x), 1) for x in t.velocity],
                 "dest": [round(float(x), 2) for x in t.destination],
                 "value": t.value,
+                "damage_cost": round(float(t.destination_damage_cost), 1),
+                "target_site_id": t.target_site_id,
             }
             for t in st.threats
             if t.alive
@@ -89,12 +118,23 @@ def snapshot_frame(sim: Simulation) -> Dict[str, Any]:
             }
             for l in st.launchers
         ],
+        "sites": [
+            {
+                "id": s.id,
+                "name": s.name,
+                "type": s.site_type,
+                "pos": [round(float(x), 2) for x in s.position],
+                "value": s.value,
+                "hits": s.hits_taken,
+            }
+            for s in st.sites
+        ],
         "metrics": st.scoreboard.to_dict(),
     }
 
 
 def run_recorded_simulation(
-    scenario_name: str,
+    scenario_name: str = "mixed_salvo.yaml",
     policy_id: str = "greedy_cost_effective",
     objective: str = "balanced",
     doctrine: Optional[str] = None,
@@ -103,13 +143,19 @@ def run_recorded_simulation(
     frame_stride: int = 4,
     seed: int = 42,
     save_log: bool = True,
+    scenario_override: Optional[ScenarioConfig] = None,
 ) -> Dict[str, Any]:
     """Run a deterministic simulation and return summary, frames, and events."""
-    scenario_path = SCENARIOS_DIR / scenario_name
-    if not scenario_path.exists():
-        raise FileNotFoundError(f"Scenario not found: {scenario_name}")
+    if scenario_override is not None:
+        scenario = copy.deepcopy(scenario_override)
+        resolved_filename = f"{scenario.name}.yaml"
+    else:
+        scenario_path = SCENARIOS_DIR / scenario_name
+        if not scenario_path.exists():
+            raise FileNotFoundError(f"Scenario not found: {scenario_name}")
+        scenario = copy.deepcopy(load_scenario(scenario_path))
+        resolved_filename = scenario_name
 
-    scenario: ScenarioConfig = copy.deepcopy(load_scenario(scenario_path))
     if doctrine:
         scenario.doctrine = doctrine
     if salvo_size is not None:
@@ -141,21 +187,23 @@ def run_recorded_simulation(
     if save_log:
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         safe_policy = policy_id.replace(":", "_")
-        stem = Path(scenario_name).stem
+        stem = Path(resolved_filename).stem
         out_path = LOGS_DIR / f"replay_{stem}_{safe_policy}.json"
         sb.export_events_json(str(out_path))
         log_file = out_path.name
 
     return {
         "scenario": {
-            "filename": scenario_name,
+            "filename": resolved_filename,
             "name": scenario.name,
             "description": scenario.description,
             "duration": scenario.duration,
             "doctrine": scenario.doctrine,
             "salvo_size": scenario.salvo_size,
+            "sites": scenario.sites,
             "launchers": scenario.launchers,
             "radars": scenario.radars,
+            "waves": scenario.waves,
             "interceptor_config": scenario.interceptor_config,
         },
         "policy": policy_id,

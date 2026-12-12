@@ -96,6 +96,7 @@ class Threat:
     alive: bool = True
     trajectory_index: int = 0
     spawn_time: float = 0.0
+    target_site_id: Optional[str] = None
 
     def __post_init__(self):
         self.position = np.asarray(self.position, dtype=np.float64)
@@ -196,6 +197,9 @@ class ThreatSpawner:
         destination: np.ndarray,
         threat_id: Optional[str] = None,
         spawn_time: float = 0.0,
+        damage_cost: Optional[float] = None,
+        value: Optional[float] = None,
+        target_site_id: Optional[str] = None,
     ) -> Threat:
         """Create a single threat with a pre-computed trajectory.
 
@@ -205,6 +209,9 @@ class ThreatSpawner:
             destination: Target position [x, y, z] in km.
             threat_id: Optional custom ID; auto-generated if None.
             spawn_time: Simulation time when this threat appears.
+            damage_cost: Optional override for destination damage cost.
+            value: Optional override for strategic value of destroying this threat.
+            target_site_id: Optional ID of the defended site being targeted.
 
         Returns:
             Configured Threat instance at its origin.
@@ -225,38 +232,86 @@ class ThreatSpawner:
         else:
             velocity = np.zeros(3)
 
+        resolved_damage = float(damage_cost) if damage_cost is not None else float(defaults["damage_cost"])
+        resolved_value = float(value) if value is not None else float(defaults["value"])
+
         return Threat(
             id=threat_id or self._generate_id(),
             threat_type=threat_type,
             position=origin.copy(),
             velocity=velocity,
             trajectory=trajectory,
-            value=defaults["value"],
+            value=resolved_value,
             destination=destination.copy(),
-            destination_damage_cost=defaults["damage_cost"],
+            destination_damage_cost=resolved_damage,
             radar_cross_section=defaults["rcs"],
             spawn_time=spawn_time,
+            target_site_id=target_site_id,
         )
 
-    def spawn_wave(self, wave_config: dict, spawn_time: float = 0.0) -> List[Threat]:
+    def spawn_wave(
+        self,
+        wave_config: dict,
+        spawn_time: float = 0.0,
+        sites_by_id: Optional[Dict[str, object]] = None,
+    ) -> List[Threat]:
         """Spawn a wave of threats from a scenario wave configuration.
 
         Args:
             wave_config: Dict with 'threats' key containing list of
-                         {type, count, origin, destination}.
+                         {type, count, origin, destination?, target_site?, damage_cost?}.
             spawn_time: Simulation time for this wave.
+            sites_by_id: Optional mapping of site_id -> DefendedSite to resolve
+                         target positions and scale damage costs by site value.
 
         Returns:
             List of Threat instances.
         """
         threats = []
+        sites_map = sites_by_id or {}
+
         for threat_def in wave_config.get("threats", []):
             ttype = ThreatType(threat_def["type"])
-            count = threat_def.get("count", 1)
+            count = int(threat_def.get("count", 1))
+            if count <= 0:
+                continue
             origin = np.asarray(threat_def["origin"], dtype=np.float64)
-            destination = np.asarray(threat_def["destination"], dtype=np.float64)
 
-            for i in range(count):
+            target_site_id = threat_def.get("target_site")
+            site_obj = sites_map.get(target_site_id) if target_site_id else None
+
+            if site_obj is not None:
+                destination = np.asarray(site_obj.position, dtype=np.float64)
+            elif "destination" in threat_def and threat_def["destination"] is not None:
+                destination = np.asarray(threat_def["destination"], dtype=np.float64)
+                # Auto-associate if destination coincides with a defended site
+                for sid, candidate in sites_map.items():
+                    if float(np.linalg.norm(candidate.position - destination)) <= 1.0:
+                        target_site_id = sid
+                        site_obj = candidate
+                        break
+            elif sites_map:
+                # Fallback: pick first site if neither destination nor target_site given
+                first_sid, site_obj = next(iter(sites_map.items()))
+                target_site_id = first_sid
+                destination = np.asarray(site_obj.position, dtype=np.float64)
+            else:
+                destination = np.zeros(3, dtype=np.float64)
+
+            explicit_damage = threat_def.get("damage_cost")
+            if explicit_damage is not None:
+                damage_cost = float(explicit_damage)
+            elif site_obj is not None:
+                # Baseline site value 500.0 preserves default threat damage costs
+                base_damage = THREAT_DEFAULTS[ttype]["damage_cost"]
+                damage_cost = base_damage * (float(site_obj.value) / 500.0)
+            else:
+                damage_cost = None
+
+            explicit_val = threat_def.get("value")
+            threat_val = float(explicit_val) if explicit_val is not None else None
+
+            for _ in range(count):
                 # Add slight random offset to avoid exact overlap
                 offset = np.random.uniform(-0.5, 0.5, size=3) if count > 1 else np.zeros(3)
                 offset[2] = 0  # Don't offset altitude
@@ -265,6 +320,9 @@ class ThreatSpawner:
                     origin=origin + offset,
                     destination=destination,
                     spawn_time=spawn_time,
+                    damage_cost=damage_cost,
+                    value=threat_val,
+                    target_site_id=target_site_id,
                 )
                 threats.append(threat)
 

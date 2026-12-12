@@ -2,6 +2,23 @@ name: "mixed_salvo_01"
 description: "10 mixed threats vs 3 distributed launchers"
 duration: 300
 
+sites:
+  - id: S1
+    name: "Central Command HQ"
+    type: HEADQUARTERS
+    position: [0, 0, 0]
+    value: 1000
+  - id: S2
+    name: "Alpha Airstrip"
+    type: AIRSTRIP
+    position: [10, 20, 0]
+    value: 600
+  - id: S3
+    name: "East Garrison Base"
+    type: BASE
+    position: [50, 30, 0]
+    value: 500
+
 defence:
   interceptor:
     speed: 1500

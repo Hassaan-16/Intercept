@@ -3,9 +3,44 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List
+from typing import Dict, List
 
 import numpy as np
+
+
+# Default strategic values for common defended site types (500.0 = baseline military base)
+SITE_TYPE_DEFAULTS: Dict[str, float] = {
+    "HEADQUARTERS": 1000.0,
+    "AIRSTRIP": 600.0,
+    "BASE": 500.0,
+    "POWER_PLANT": 750.0,
+    "DEPOT": 300.0,
+    "CITY": 1200.0,
+}
+
+
+@dataclass
+class DefendedSite:
+    """A high-value ground asset or installation protected by the defence network.
+
+    Attributes:
+        id: Unique identifier (e.g. 'S1').
+        name: Human-readable label (e.g. 'Alpha Airstrip').
+        site_type: Classification (e.g. 'AIRSTRIP', 'BASE', 'HEADQUARTERS').
+        position: [x, y, z] coordinates in km.
+        value: Strategic value of the site (scales damage incurred if struck).
+        hits_taken: Number of threats that leaked onto this site during an episode.
+    """
+    id: str
+    name: str
+    site_type: str
+    position: np.ndarray
+    value: float = 500.0
+    hits_taken: int = 0
+
+    def __post_init__(self):
+        self.position = np.asarray(self.position, dtype=np.float64)
+        self.site_type = str(self.site_type).upper()
 
 
 @dataclass

@@ -22,15 +22,25 @@
         <h1>INTERCEPT</h1>
         <span class="tag">WTA 3D</span>
       </div>
-      <div class="topbar-meta" id="sim-status">READY — LOAD A SCENARIO AND RUN</div>
+      <div class="topbar-actions">
+        <span class="topbar-meta" id="sim-status">READY — LOAD A SCENARIO AND RUN</span>
+        <button id="toggle-builder-btn" class="btn btn-outline-accent">+ Custom Scenario</button>
+      </div>
     </header>
 
-    <div class="workspace">
+    <div class="workspace" id="workspace">
       <aside class="panel panel-left">
         <section class="panel-section">
           <h2>Simulation</h2>
           <label for="scenario-select">Scenario</label>
-          <select id="scenario-select"></select>
+          <div class="select-with-action">
+            <select id="scenario-select"></select>
+            <button id="delete-scenario-btn" class="btn btn-icon hidden" title="Delete custom scenario">✕</button>
+          </div>
+          <div class="btn-row">
+            <button id="open-builder-btn" class="btn btn-secondary btn-xs">+ Create Scenario</button>
+            <button id="edit-scenario-btn" class="btn btn-secondary btn-xs">Edit in Builder</button>
+          </div>
 
           <label for="policy-select">Primary Policy</label>
           <select id="policy-select"></select>
@@ -91,9 +101,111 @@
         </section>
       </aside>
 
+      <!-- Docked Custom Scenario Builder Drawer (keeps 3D viewport visible for live preview & map-click placement) -->
+      <section id="builder-drawer" class="builder-drawer hidden">
+        <div class="builder-header">
+          <div>
+            <h2>Custom Scenario Builder</h2>
+            <span class="mono-note" id="builder-summary-note">Live 3D preview active</span>
+          </div>
+          <button id="close-builder-btn" class="btn btn-icon" title="Close builder">✕</button>
+        </div>
+
+        <div id="map-pick-banner" class="map-pick-banner hidden">
+          <span id="map-pick-label">Click anywhere on the 3D grid to place item...</span>
+          <button id="cancel-pick-btn" class="btn btn-xs btn-secondary">Cancel</button>
+        </div>
+
+        <div class="builder-body">
+          <!-- General & Interceptor Parameters -->
+          <div class="builder-block">
+            <div class="builder-block-head">
+              <h3>1. General &amp; Interceptor</h3>
+            </div>
+            <div class="row-2">
+              <div>
+                <label for="b-name">Scenario Name</label>
+                <input id="b-name" type="text" value="custom_sector_alpha" placeholder="e.g. sector_alpha" />
+              </div>
+              <div>
+                <label for="b-duration">Duration (s)</label>
+                <input id="b-duration" type="number" value="300" min="30" max="3600" />
+              </div>
+            </div>
+            <div class="row-4">
+              <div>
+                <label for="b-salvo">Salvo</label>
+                <input id="b-salvo" type="number" value="2" min="1" max="5" />
+              </div>
+              <div>
+                <label for="b-doctrine">Doctrine</label>
+                <select id="b-doctrine">
+                  <option value="shoot_look_shoot">SLS</option>
+                  <option value="shoot_shoot">SS</option>
+                </select>
+              </div>
+              <div>
+                <label for="b-ic-speed">Speed (m/s)</label>
+                <input id="b-ic-speed" type="number" value="1800" min="200" max="15000" step="100" />
+              </div>
+              <div>
+                <label for="b-ic-pk">Base Pk</label>
+                <input id="b-ic-pk" type="number" value="0.75" min="0.1" max="0.99" step="0.05" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Defended Sites -->
+          <div class="builder-block">
+            <div class="builder-block-head">
+              <h3>2. Sites to Defend</h3>
+              <button id="add-site-btn" class="btn btn-xs btn-secondary">+ Add Site</button>
+            </div>
+            <div class="builder-col-hint">Type · Name · Value · X / Y (km) · Map Pick</div>
+            <div id="builder-sites-list" class="builder-rows"></div>
+          </div>
+
+          <!-- Attackers -->
+          <div class="builder-block">
+            <div class="builder-block-head">
+              <h3>3. Attackers (Types &amp; Counts)</h3>
+              <button id="add-attacker-btn" class="btn btn-xs btn-secondary">+ Add Wave Group</button>
+            </div>
+            <div class="builder-col-hint">Type · Count · Target Site · Bearing · Dist (km) · T+s</div>
+            <div id="builder-attackers-list" class="builder-rows"></div>
+          </div>
+
+          <!-- Defensive Launchers -->
+          <div class="builder-block">
+            <div class="builder-block-head">
+              <h3>4. Defensive Launchers</h3>
+              <button id="add-launcher-btn" class="btn btn-xs btn-secondary">+ Add Launcher</button>
+            </div>
+            <div class="builder-col-hint">ID · X / Y (km) · Ammo · Reload (s) · Range (km)</div>
+            <div id="builder-launchers-list" class="builder-rows"></div>
+          </div>
+
+          <!-- Defensive Radars -->
+          <div class="builder-block">
+            <div class="builder-block-head">
+              <h3>5. Defensive Radars</h3>
+              <button id="add-radar-btn" class="btn btn-xs btn-secondary">+ Add Radar</button>
+            </div>
+            <div class="builder-col-hint">ID · X / Y (km) · Max Range (km) · Pd · Max Tracks</div>
+            <div id="builder-radars-list" class="builder-rows"></div>
+          </div>
+        </div>
+
+        <div class="builder-footer">
+          <button id="save-scenario-btn" class="btn btn-secondary">Save YAML Scenario</button>
+          <button id="run-custom-btn" class="btn btn-primary">Run Custom Scenario</button>
+        </div>
+      </section>
+
       <main class="viewport">
         <div id="scene-container"></div>
         <div class="legend">
+          <span><i class="swatch site"></i>Defended Site</span>
           <span><i class="swatch icbm"></i>ICBM</span>
           <span><i class="swatch cruise"></i>Cruise</span>
           <span><i class="swatch drone"></i>Drone</span>
@@ -144,6 +256,11 @@
               <span class="kpi-value" id="kpi-reward">—</span>
             </div>
           </div>
+        </section>
+
+        <section class="panel-section">
+          <h2>Defended Sites</h2>
+          <div id="site-list" class="entity-list mono-note">No defended sites</div>
         </section>
 
         <section class="panel-section">

@@ -14,8 +14,36 @@ async function jsonFetch(url, options = {}) {
   return res.json();
 }
 
+export function fetchCatalog() {
+  return jsonFetch("/api/catalog");
+}
+
 export function fetchScenarios() {
   return jsonFetch("/api/scenarios");
+}
+
+export function fetchScenarioDetail(filename) {
+  return jsonFetch(`/api/scenarios/${encodeURIComponent(filename)}`);
+}
+
+export function saveCustomScenario(payload) {
+  return jsonFetch("/api/scenarios", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function previewCustomScenario(payload) {
+  return jsonFetch("/api/scenarios/preview", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteCustomScenario(filename) {
+  return jsonFetch(`/api/scenarios/${encodeURIComponent(filename)}`, {
+    method: "DELETE",
+  });
 }
 
 export function fetchPolicies() {

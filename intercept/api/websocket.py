@@ -8,7 +8,13 @@ import random
 import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from intercept.api.runner import SCENARIOS_DIR, resolve_policy, snapshot_frame
+from intercept.api.runner import (
+    SCENARIOS_DIR,
+    payload_to_scenario_config,
+    resolve_policy,
+    snapshot_frame,
+)
+from intercept.api.schemas import CustomScenarioPayload
 from intercept.simulation.scenario import load_scenario
 from intercept.simulation.world import Simulation
 
@@ -22,12 +28,16 @@ async def websocket_simulation(ws: WebSocket):
     try:
         params = await ws.receive_json()
         scenario_name = params.get("scenario_name", "mixed_salvo.yaml")
+        custom_raw = params.get("custom_scenario")
         policy_id = params.get("policy", "greedy_cost_effective")
         dt = float(params.get("dt", 0.25))
         frame_stride = int(params.get("frame_stride", 4))
         seed = int(params.get("seed", 42))
 
-        scenario = load_scenario(SCENARIOS_DIR / scenario_name)
+        if custom_raw:
+            scenario = payload_to_scenario_config(CustomScenarioPayload(**custom_raw), seed=seed)
+        else:
+            scenario = load_scenario(SCENARIOS_DIR / scenario_name)
         policy = resolve_policy(policy_id)
 
         random.seed(seed)

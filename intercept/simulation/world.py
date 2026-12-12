@@ -8,7 +8,14 @@ from typing import Callable, List, Optional, Set, Tuple
 
 import numpy as np
 
-from intercept.simulation.defence import Interceptor, InterceptorConfig, Launcher, RadarSite
+from intercept.simulation.defence import (
+    SITE_TYPE_DEFAULTS,
+    DefendedSite,
+    Interceptor,
+    InterceptorConfig,
+    Launcher,
+    RadarSite,
+)
 from intercept.simulation.engagement import check_intercept_proximity, resolve_engagement
 from intercept.simulation.physics import update_interceptor_position, update_threat_position
 from intercept.simulation.scenario import ScenarioConfig, load_scenario
@@ -30,6 +37,7 @@ class WorldState:
     interceptors: List[Interceptor] = field(default_factory=list)
     launchers: List[Launcher] = field(default_factory=list)
     radars: List[RadarSite] = field(default_factory=list)
+    sites: List[DefendedSite] = field(default_factory=list)
     interceptor_config: InterceptorConfig = field(
         default_factory=lambda: InterceptorConfig(
             speed=1500.0, cost=2.0, kill_probability=0.7, seeker_range=15.0, max_range=150.0
@@ -70,6 +78,15 @@ class WorldState:
         for launcher in self.launchers:
             if launcher.id == launcher_id:
                 return launcher
+        return None
+
+    def get_site_by_id(self, site_id: Optional[str]) -> Optional[DefendedSite]:
+        """Look up a defended site by its ID."""
+        if not site_id:
+            return None
+        for site in self.sites:
+            if site.id == site_id:
+                return site
         return None
 
 
@@ -121,6 +138,22 @@ class Simulation:
             for r in scenario.radars
         ]
 
+        sites = [
+            DefendedSite(
+                id=str(s["id"]),
+                name=str(s.get("name", s["id"])),
+                site_type=str(s.get("type", s.get("site_type", "BASE"))).upper(),
+                position=np.asarray(s["position"], dtype=np.float64),
+                value=float(
+                    s.get(
+                        "value",
+                        SITE_TYPE_DEFAULTS.get(str(s.get("type", "BASE")).upper(), 500.0),
+                    )
+                ),
+            )
+            for s in getattr(scenario, "sites", [])
+        ]
+
         pending_waves = sorted(
             [dict(w) for w in scenario.waves],
             key=lambda w: float(w.get("time", 0.0)),
@@ -133,6 +166,7 @@ class Simulation:
             duration=scenario.duration,
             launchers=launchers,
             radars=radars,
+            sites=sites,
             interceptor_config=interceptor_cfg,
             salvo_size=scenario.salvo_size,
             doctrine=scenario.doctrine,
@@ -142,10 +176,15 @@ class Simulation:
     def _spawn_due_waves(self) -> None:
         """Spawn any threat waves whose scheduled time has arrived."""
         still_pending: List[dict] = []
+        sites_by_id = {s.id: s for s in self.state.sites}
         for wave in self.state.pending_waves:
             wave_time = float(wave.get("time", 0.0))
             if self.state.time >= wave_time:
-                new_threats = self.state.threat_spawner.spawn_wave(wave, spawn_time=self.state.time)
+                new_threats = self.state.threat_spawner.spawn_wave(
+                    wave,
+                    spawn_time=self.state.time,
+                    sites_by_id=sites_by_id,
+                )
                 for threat in new_threats:
                     self.state.threats.append(threat)
                     self.state.scoreboard.record_threat_spawned(
@@ -157,6 +196,7 @@ class Simulation:
                         "spawn",
                         threat_id=threat.id,
                         threat_type=threat.threat_type.value,
+                        target_site_id=threat.target_site_id,
                         position=threat.position.round(3).tolist(),
                         destination=threat.destination.round(3).tolist(),
                     )
@@ -231,13 +271,18 @@ class Simulation:
             reached = update_threat_position(threat, st.dt, current_time=st.time)
             if reached or threat.has_reached_destination():
                 threat.alive = False
+                struck_site = st.get_site_by_id(threat.target_site_id)
+                if struck_site is not None:
+                    struck_site.hits_taken += 1
                 st.scoreboard.record_leak(threat.destination_damage_cost)
                 st.scoreboard.log_event(
                     st.time,
                     "leak",
                     threat_id=threat.id,
                     threat_type=threat.threat_type.value,
-                    damage_cost=threat.destination_damage_cost,
+                    target_site_id=threat.target_site_id,
+                    site_name=struck_site.name if struck_site else None,
+                    damage_cost=round(threat.destination_damage_cost, 2),
                     position=threat.position.round(3).tolist(),
                 )
 
