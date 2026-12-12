@@ -1,0 +1,9 @@
+simulation:
+  dt: 0.1
+  decision_interval: 2.0
+  proximity_threshold_km: 0.5
+  default_scenario: "intercept/config/scenarios/mixed_salvo.yaml"
+
+logging:
+  events_path: "logs/events.json"
+  tensorboard_dir: "logs/tensorboard"

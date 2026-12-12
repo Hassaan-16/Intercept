@@ -1,0 +1,53 @@
+name: "cruise_swarm_01"
+description: "6 cruise missiles vs 2 launchers"
+duration: 240
+
+defence:
+  interceptor:
+    speed: 1500
+    cost: 2.0
+    kill_probability: 0.75
+    seeker_range: 15
+    max_range: 150
+
+  launchers:
+    - id: L1
+      position: [0, 0, 0]
+      magazine: 8
+      reload_time: 4
+      engagement_range: 150
+    - id: L2
+      position: [40, 20, 0]
+      magazine: 8
+      reload_time: 4
+      engagement_range: 150
+
+  radars:
+    - id: R1
+      position: [20, 10, 0]
+      max_range: 300
+      detection_probability: 0.95
+      max_tracks: 15
+
+  salvo_size: 1
+  doctrine: "shoot_look_shoot"
+
+threats:
+  waves:
+    - time: 0
+      threats:
+        - type: CRUISE
+          count: 3
+          origin: [-100, 120, 2]
+          destination: [0, 0, 0]
+    - time: 15
+      threats:
+        - type: CRUISE
+          count: 3
+          origin: [120, 100, 2]
+          destination: [40, 20, 0]
+
+objective:
+  alpha: 0.6
+  beta: 0.3
+  gamma: 0.1

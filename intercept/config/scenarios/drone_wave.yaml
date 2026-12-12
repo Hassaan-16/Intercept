@@ -1,0 +1,53 @@
+name: "drone_wave_01"
+description: "10 drones vs 2 launchers"
+duration: 240
+
+defence:
+  interceptor:
+    speed: 1200
+    cost: 1.5
+    kill_probability: 0.8
+    seeker_range: 12
+    max_range: 120
+
+  launchers:
+    - id: L1
+      position: [-20, 0, 0]
+      magazine: 8
+      reload_time: 3
+      engagement_range: 120
+    - id: L2
+      position: [20, 0, 0]
+      magazine: 8
+      reload_time: 3
+      engagement_range: 120
+
+  radars:
+    - id: R1
+      position: [0, 0, 0]
+      max_range: 250
+      detection_probability: 0.95
+      max_tracks: 20
+
+  salvo_size: 1
+  doctrine: "shoot_look_shoot"
+
+threats:
+  waves:
+    - time: 0
+      threats:
+        - type: DRONE
+          count: 5
+          origin: [-80, 100, 1]
+          destination: [-20, 0, 0]
+    - time: 20
+      threats:
+        - type: DRONE
+          count: 5
+          origin: [80, 100, 1]
+          destination: [20, 0, 0]
+
+objective:
+  alpha: 0.5
+  beta: 0.4
+  gamma: 0.1
